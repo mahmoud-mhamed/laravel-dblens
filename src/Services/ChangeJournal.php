@@ -206,7 +206,31 @@ class ChangeJournal
             throw new RuntimeException($this->describe($row) . ' exists again. Nothing was changed.');
         }
         $values = array_diff_key($row['before'], array_flip($this->schema->generatedColumns($connection, $row['table'])));
-        $this->cm->table($connection, $row['table'])->insert($this->writable($connection, $row['table'], $values));
+        $this->insert($connection, $row['table'], $this->writable($connection, $row['table'], $values));
+    }
+
+    /** Insert a row with the number it had, which some databases only take when asked to. */
+    private function insert(string $connection, string $table, array $values): void
+    {
+        $driver = $this->cm->driver($connection);
+        $conn = $driver->connection();
+        $query = $this->cm->table($connection, $table);
+        $numbered = array_filter($this->schema->columns($connection, $table), fn ($c) => str_contains((string) $c['extra'], 'auto_increment')) !== [];
+
+        if ($numbered && $driver->name() === 'pgsql') {
+            $sql = preg_replace('/\) values \(/', ') overriding system value values (', $query->getGrammar()->compileInsert($query, $values), 1);
+            $conn->insert($sql, array_values(array_filter($values, fn ($v) => ! $v instanceof Expression)));
+        } elseif ($numbered && $driver->name() === 'sqlsrv') {
+            $name = $driver->quoteIdentifier($table);
+            $conn->unprepared("SET IDENTITY_INSERT {$name} ON");
+            try {
+                $query->insert($values);
+            } finally {
+                $conn->unprepared("SET IDENTITY_INSERT {$name} OFF");
+            }
+        } else {
+            $query->insert($values);
+        }
     }
 
     /** PostgreSQL takes binary values only when written as such. */

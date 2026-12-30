@@ -32,8 +32,9 @@
                 // An expression can't be typed in. Left empty, the database works it out.
                 $hasExpression = ! $isEdit && \MahmoudMhamed\DbLens\Support\Schema\ColumnDefault::isExpression($c);
                 $isBinary = \MahmoudMhamed\DbLens\Support\Row::isBinary($row[$name] ?? null);
+                $isBool = (bool) preg_match('/tinyint\(1\)|^bool|^bit$/i', $type);
                 $old = $isBinary ? null : old("row.{$name}", \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null) ?? ($isEdit || $hasExpression ? null : $c['default']));
-                if (in_array(strtolower((string) $old), ['true', 'false'], true) && str_starts_with($type, 'bool')) $old = strtolower($old) === 'true' ? 1 : 0;
+                if (in_array(strtolower((string) $old), ['true', 'false'], true) && $isBool) $old = strtolower($old) === 'true' ? 1 : 0;
                 $isComputed = \MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c);
                 $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
                 $isPk = in_array($name, $primary_key, true);
@@ -41,7 +42,6 @@
                 $fk = $foreign_keys[$name] ?? null;
                 $phpEnumCases = ($enum_casts ?? [])[$name] ?? null;
                 $isText = (bool) preg_match('/text|json/i', $type);
-                $isBool = (bool) preg_match('/tinyint\(1\)|^bool/i', $type);
                 $isDate = (bool) preg_match('/datetime|timestamp/i', $type);
                 $isDateOnly = (bool) preg_match('/^date($|[^t])/i', $type);
                 $isNumeric = (bool) preg_match('/int|decimal|numeric|float|double/i', $type);

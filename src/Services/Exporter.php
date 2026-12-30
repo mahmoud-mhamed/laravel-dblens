@@ -430,6 +430,9 @@ class Exporter
             fwrite($stream, '-- Values left out (dblens.mask_exports): ' . implode(', ', $hidden) . "\n");
         }
 
+        $identityInsert = $driver->name() === 'sqlsrv' && $identity !== [] ? 'SET IDENTITY_INSERT ' . $driver->quoteIdentifier($table) : null;
+        if ($identityInsert) fwrite($stream, "{$identityInsert} ON;\n");
+
         $batch = [];
         $batchSize = 100;
         foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings, mask: false) as $row) {
@@ -447,6 +450,7 @@ class Exporter
         if (! empty($batch)) {
             fwrite($stream, $into . implode(",\n  ", $batch) . ";\n");
         }
+        if ($identityInsert) fwrite($stream, "{$identityInsert} OFF;\n");
         // Some of the rows say nothing about where the numbers are at.
         if ($whereSql === '') foreach ($driver->sequenceSql($table) as $sql) fwrite($stream, "{$sql};\n");
         fwrite($stream, "\n");

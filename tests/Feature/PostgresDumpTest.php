@@ -107,3 +107,12 @@ it('opens a table with capital letters', function () {
     $this->post('/dblens/source/import', ['sql_file' => UploadedFile::fake()->createWithContent('a.sql', "UPDATE \"Users\" SET name = 'x;y' WHERE id = 1")])->assertSessionHas('dblens.success');
     expect(DB::connection('source')->table('Users')->find(1)->name)->toBe('x;y');
 });
+
+it('undoes a delete from a table that hands out its own numbers', function () {
+    $facts = ($this->facts)('source')['accounts'];
+    app(MahmoudMhamed\DbLens\Services\RowEditor::class)->delete('source', 'accounts', ['id' => 1]);
+    $journal = app(MahmoudMhamed\DbLens\Services\ChangeJournal::class);
+    $journal->undo('source', $journal->recent('source')[0]['id']);
+
+    expect(($this->facts)('source')['accounts'])->toEqual($facts);
+});

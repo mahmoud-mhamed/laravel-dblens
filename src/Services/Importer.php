@@ -44,7 +44,8 @@ class Importer
         if ($useTransaction) $conn->beginTransaction();
         try {
             foreach ($this->statements($path, $escapes) as $offset => $sql) {
-                $conn->statement($sql);
+                // SQL Server forgets a SET when the prepared statement around it ends.
+                $conn->getDriverName() === 'sqlsrv' ? $conn->unprepared($sql) : $conn->statement($sql);
                 $executed++;
                 if ($progress) $progress($offset);
             }

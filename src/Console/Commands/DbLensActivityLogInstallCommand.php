@@ -105,7 +105,7 @@ class DbLensActivityLogInstallCommand extends Command
                     [$name],
                 ),
                 'sqlsrv' => (bool) DB::connection($connection)->selectOne(
-                    "SELECT 1 FROM sys.indexes WHERE name = ? LIMIT 1",
+                    "SELECT 1 FROM sys.indexes WHERE name = ?",
                     [$name],
                 ),
                 default => false,

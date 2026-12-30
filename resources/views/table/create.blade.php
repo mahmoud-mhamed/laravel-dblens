@@ -6,20 +6,41 @@
 <div class="bg-white rounded shadow-sm border border-slate-200">
     <div class="px-4 py-3 border-b font-semibold">Create table</div>
     @php
-        $typeGroups = [
-            'Integer' => ['TINYINT','SMALLINT','MEDIUMINT','INT','BIGINT','TINYINT UNSIGNED','SMALLINT UNSIGNED','MEDIUMINT UNSIGNED','INT UNSIGNED','BIGINT UNSIGNED'],
-            'Decimal / Float' => ['DECIMAL(10,2)','DECIMAL(8,2)','DECIMAL(15,4)','FLOAT','DOUBLE'],
-            'String' => ['VARCHAR(255)','VARCHAR(191)','VARCHAR(100)','VARCHAR(50)','CHAR(36)','CHAR(2)','TEXT','MEDIUMTEXT','LONGTEXT','TINYTEXT'],
-            'Date / Time' => ['DATE','DATETIME','TIMESTAMP','TIME','YEAR'],
-            'Boolean / JSON / Binary' => ['BOOLEAN','TINYINT(1)','JSON','BLOB','LONGBLOB'],
-        ];
+        $typeGroups = match ($driver) {
+            'pgsql' => [
+                'Integer' => ['SMALLINT', 'INTEGER', 'BIGINT'],
+                'Decimal / Float' => ['NUMERIC(10,2)', 'NUMERIC(8,2)', 'NUMERIC(15,4)', 'REAL', 'DOUBLE PRECISION'],
+                'String' => ['VARCHAR(255)', 'VARCHAR(100)', 'VARCHAR(50)', 'CHAR(2)', 'TEXT', 'UUID'],
+                'Date / Time' => ['DATE', 'TIMESTAMP', 'TIMESTAMPTZ', 'TIME'],
+                'Boolean / JSON / Binary' => ['BOOLEAN', 'JSONB', 'JSON', 'BYTEA'],
+            ],
+            'sqlsrv' => [
+                'Integer' => ['TINYINT', 'SMALLINT', 'INT', 'BIGINT'],
+                'Decimal / Float' => ['DECIMAL(10,2)', 'DECIMAL(8,2)', 'DECIMAL(15,4)', 'REAL', 'FLOAT', 'MONEY'],
+                'String' => ['NVARCHAR(255)', 'NVARCHAR(100)', 'NVARCHAR(50)', 'NCHAR(2)', 'NVARCHAR(MAX)', 'VARCHAR(255)', 'UNIQUEIDENTIFIER'],
+                'Date / Time' => ['DATE', 'DATETIME2', 'DATETIME', 'TIME'],
+                'Boolean / Binary' => ['BIT', 'VARBINARY(MAX)'],
+            ],
+            default => [
+                'Integer' => ['TINYINT','SMALLINT','MEDIUMINT','INT','BIGINT','TINYINT UNSIGNED','SMALLINT UNSIGNED','MEDIUMINT UNSIGNED','INT UNSIGNED','BIGINT UNSIGNED'],
+                'Decimal / Float' => ['DECIMAL(10,2)','DECIMAL(8,2)','DECIMAL(15,4)','FLOAT','DOUBLE'],
+                'String' => ['VARCHAR(255)','VARCHAR(191)','VARCHAR(100)','VARCHAR(50)','CHAR(36)','CHAR(2)','TEXT','MEDIUMTEXT','LONGTEXT','TINYTEXT'],
+                'Date / Time' => ['DATE','DATETIME','TIMESTAMP','TIME','YEAR'],
+                'Boolean / JSON / Binary' => ['BOOLEAN','TINYINT(1)','JSON','BLOB','LONGBLOB'],
+            ],
+        };
+        [$idType, $textType, $timeType] = match ($driver) {
+            'pgsql' => ['BIGINT', 'VARCHAR(255)', 'TIMESTAMP'],
+            'sqlsrv' => ['BIGINT', 'NVARCHAR(255)', 'DATETIME2'],
+            default => ['BIGINT UNSIGNED', 'VARCHAR(255)', 'TIMESTAMP'],
+        };
     @endphp
     <form method="POST" action="{{ route('dblens.table.create', ['connection' => $connection]) }}" x-data="{
         cols: [
-            { name: 'id', type: 'BIGINT UNSIGNED', customType: '', nullable: false, default: '', primary: true, auto_increment: true },
-            { name: 'created_at', type: 'TIMESTAMP', customType: '', nullable: true, default: 'CURRENT_TIMESTAMP', primary: false, auto_increment: false },
+            { name: 'id', type: @js($idType), customType: '', nullable: false, default: '', primary: true, auto_increment: true },
+            { name: 'created_at', type: @js($timeType), customType: '', nullable: true, default: 'CURRENT_TIMESTAMP', primary: false, auto_increment: false },
         ],
-        add() { this.cols.push({ name: '', type: 'VARCHAR(255)', customType: '', nullable: false, default: '', primary: false, auto_increment: false }); },
+        add() { this.cols.push({ name: '', type: @js($textType), customType: '', nullable: false, default: '', primary: false, auto_increment: false }); },
         remove(i) { this.cols.splice(i, 1); },
         effectiveType(c) { return c.type === '__custom__' ? c.customType : c.type; }
     }">

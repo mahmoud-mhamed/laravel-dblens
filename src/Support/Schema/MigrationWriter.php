@@ -178,6 +178,12 @@ final class MigrationWriter
 
         $ints = ['tinyint' => 'tiny', 'smallint' => 'small', 'int2' => 'small', 'mediumint' => 'medium', 'bigint' => 'big', 'int8' => 'big', 'int' => '', 'int4' => '', 'integer' => ''];
         $base = preg_match('/^[a-z0-9_]+/', $type, $m) ? $m[0] : $type;
+        // What Laravel's column types become on SQL Server.
+        $base = match (true) {
+            $base === 'nvarchar' => str_contains($type, '(max)') ? 'longtext' : 'varchar',
+            $base === 'varbinary' && str_contains($type, '(max)') => 'blob',
+            default => ['nchar' => 'char', 'bit' => str_contains($type, '(') ? 'bit' : 'boolean', 'uniqueidentifier' => 'uuid', 'datetime2' => 'datetime', 'datetimeoffset' => 'timestamptz'][$base] ?? $base,
+        };
 
         if (isset($ints[$base]) && $c['auto']) {
             // `integer` is SQLite's, which holds 64 bits.

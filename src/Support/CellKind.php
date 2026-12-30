@@ -25,7 +25,7 @@ final class CellKind
             $foreignKey !== null => 'fk',
             ! empty($cases) => 'select',
             (bool) preg_match('/^enum\((.*)\)$/s', $column['type'], $m) => 'select',
-            (bool) preg_match('/tinyint\(1\)|^bool/', $type) => 'select',
+            (bool) preg_match('/tinyint\(1\)|^bool|^bit$/', $type) => 'select',
             str_starts_with($type, 'json') => 'json',
             str_contains($type, 'text') => 'textarea',
             (bool) preg_match('/datetime|timestamp/', $type) => 'datetime',

@@ -126,7 +126,7 @@ class QueryRunner
             $searchable = [];
             foreach ($columns as $c) {
                 $type = strtolower($c['type']);
-                if (preg_match('/char|text|enum|json|uuid/i', $type) || preg_match('/^varchar|^text|^longtext|^mediumtext|^tinytext/i', $type)) {
+                if (preg_match('/char|text|enum|json|uuid|uniqueidentifier/i', $type) || preg_match('/^varchar|^text|^longtext|^mediumtext|^tinytext/i', $type)) {
                     $searchable[] = $c['name'];
                 }
             }
@@ -185,7 +185,7 @@ class QueryRunner
         $results = [];
         foreach ($allTables as $t) {
             $columns = $driver->columns($t);
-            $textCols = array_values(array_filter($columns, fn ($c) => preg_match('/char|text|enum|json|uuid/i', $c['type']) && ! MaskedColumns::has($c['name'])));
+            $textCols = array_values(array_filter($columns, fn ($c) => preg_match('/char|text|enum|json|uuid|uniqueidentifier/i', $c['type']) && ! MaskedColumns::has($c['name'])));
             if (empty($textCols)) continue;
             $qt = $driver->quoteIdentifier($t);
             $parts = [];

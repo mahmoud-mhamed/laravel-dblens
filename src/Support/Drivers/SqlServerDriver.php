@@ -142,7 +142,7 @@ class SqlServerDriver implements DriverInterface
                     IS_NULLABLE AS nullable,
                     COLUMN_DEFAULT AS [default],
                     NULL AS [key],
-                    CASE WHEN COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA) + '.' + QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsComputed') = 1 THEN 'STORED GENERATED'
+                    CASE WHEN COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA) + '.' + QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsComputed') = 1 OR DATA_TYPE = 'timestamp' THEN 'STORED GENERATED'
                          WHEN COLUMNPROPERTY(OBJECT_ID(QUOTENAME(TABLE_SCHEMA) + '.' + QUOTENAME(TABLE_NAME)), COLUMN_NAME, 'IsIdentity') = 1 THEN 'auto_increment'
                     END AS extra,
                     NULL AS comment

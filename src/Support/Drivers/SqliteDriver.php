@@ -274,7 +274,8 @@ class SqliteDriver implements DriverInterface
             $type = $c['type'];
             $line = $this->quoteIdentifier($c['name']) . ' ' . $type;
             if (! empty($c['auto_increment']) && ! empty($c['primary'])) {
-                $line .= ' PRIMARY KEY AUTOINCREMENT';
+                // Only a column of exactly this type counts by itself.
+                $line = $this->quoteIdentifier($c['name']) . ' INTEGER PRIMARY KEY AUTOINCREMENT';
                 $hasAuto = true;
             } else {
                 if (! empty($c['nullable']) === false) $line .= ' NOT NULL';

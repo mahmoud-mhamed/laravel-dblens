@@ -228,6 +228,7 @@ class SchemaController extends Controller
         $cm->assertAllowed($connection);
         return view('dblens::table.create', [
             'connection' => $connection,
+            'driver' => $cm->driver($connection)->name(),
             'connections' => $cm->available(),
             'database' => $cm->databaseName($connection),
             'tables' => $schema->tables($connection),

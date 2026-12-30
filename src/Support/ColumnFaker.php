@@ -20,11 +20,11 @@ class ColumnFaker
         // The name says more than the type, but only about text: `email_count` is a number.
         $byType = match (true) {
             preg_match('/^enum\s*\((.+)\)$/i', $type) === 1 => 'enum',
-            preg_match('/tinyint\(1\)|^bool/', $type) === 1 => 'bool',
+            preg_match('/tinyint\(1\)|^bool|^bit$/', $type) === 1 => 'bool',
             preg_match('/^(tinyint|smallint|mediumint|bigint|int|integer)/', $type) === 1 => $name === 'age' ? 'age' : 'int',
-            preg_match('/^(decimal|numeric|float|double|real)/', $type) === 1 => 'decimal',
+            preg_match('/^(decimal|numeric|float|double|real|money|smallmoney)/', $type) === 1 => 'decimal',
             str_starts_with($type, 'json') => 'json',
-            str_starts_with($type, 'uuid') => 'uuid',
+            str_starts_with($type, 'uuid') || $type === 'uniqueidentifier' => 'uuid',
             str_starts_with($type, 'datetime') || str_starts_with($type, 'timestamp') => 'datetime',
             str_starts_with($type, 'date') => 'date',
             str_starts_with($type, 'time') => 'time',

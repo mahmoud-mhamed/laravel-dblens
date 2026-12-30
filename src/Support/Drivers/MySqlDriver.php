@@ -133,11 +133,16 @@ class MySqlDriver implements DriverInterface
             [$this->db(), $table]
         );
         $isMaria = $this->isMariaDb();
+        // MariaDB keeps json as longtext with a check, which has the column's name.
+        $json = $isMaria && in_array('longtext', array_column($rows, 'type'), true) ? array_column($this->conn->select(
+            "SELECT CONSTRAINT_NAME AS name FROM information_schema.CHECK_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = ? AND TABLE_NAME = ? AND CHECK_CLAUSE LIKE 'json_valid(%'",
+            [$this->db(), $table]
+        ), 'name') : [];
 
-        return array_map(function ($r) use ($isMaria) {
+        return array_map(function ($r) use ($isMaria, $json) {
             $column = [
                 'name' => (string) $r->name,
-                'type' => (string) $r->type,
+                'type' => in_array($r->name, $json, true) ? 'json' : (string) $r->type,
                 'nullable' => strtoupper((string) $r->nullable) === 'YES',
                 'default' => $r->default,
                 'key' => $r->key ?: null,

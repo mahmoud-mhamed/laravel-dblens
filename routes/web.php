@@ -75,6 +75,10 @@ Route::get('/{connection}', [DatabaseController::class, 'show'])->name('database
 Route::get('/{connection}/sql', [SqlController::class, 'show'])->name('sql.show')->middleware($can('sql'));
 Route::post('/{connection}/sql', [SqlController::class, 'run'])->name('sql.run')->middleware($can('sql'));
 Route::post('/{connection}/sql/export', [SqlController::class, 'export'])->name('sql.export')->middleware($can('sql,export'));
+Route::get('/{connection}/sql/schema', [SqlController::class, 'schema'])->name('sql.schema')->middleware($can('sql'));
+Route::post('/{connection}/sql/saved', [SqlController::class, 'save'])->name('sql.saved.store')->middleware($can('sql'));
+Route::delete('/{connection}/sql/saved/{id}', [SqlController::class, 'forget'])->name('sql.saved.destroy')->middleware($can('sql'));
+Route::delete('/{connection}/sql/history', [SqlController::class, 'clearHistory'])->name('sql.history.clear')->middleware($can('sql'));
 
 // Table level
 Route::get('/{connection}/t/{table}', [TableController::class, 'browse'])->name('table.browse');

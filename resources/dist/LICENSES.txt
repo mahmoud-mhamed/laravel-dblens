@@ -1,9 +1,11 @@
 resources/dist/dblens.css is built with Tailwind CSS 3.4.19 (https://tailwindcss.com),
-resources/dist/alpine.min.js is Alpine.js 3.17.6 (https://alpinejs.dev). Both are
-distributed under the MIT License:
+resources/dist/alpine.min.js is Alpine.js 3.17.6 (https://alpinejs.dev), and
+resources/dist/sql-editor.min.js contains CodeMirror 6 (https://codemirror.net).
+All are distributed under the MIT License:
 
 Tailwind CSS: Copyright (c) Tailwind Labs, Inc.
 Alpine.js: Copyright (c) Caleb Porzio and contributors
+CodeMirror: Copyright (C) by Marijn Haverbeke and others
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

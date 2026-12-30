@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\Exporter;
+use MahmoudMhamed\DbLens\Services\QueryLibrary;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Support\Access;
@@ -17,7 +18,7 @@ class SqlController extends Controller
         abort_unless(Access::on($connection)->flag('sql_editor.enabled'), 403, 'The SQL editor is disabled.');
     }
 
-    public function show(string $connection, ConnectionManager $cm, SchemaInspector $schema)
+    public function show(string $connection, ConnectionManager $cm, SchemaInspector $schema, QueryLibrary $library)
     {
         $this->assertEnabled($connection);
         $cm->assertAllowed($connection);
@@ -29,10 +30,12 @@ class SqlController extends Controller
             'sql' => session('dblens.sql', ''),
             'result' => session('dblens.sql_result'),
             'error' => session('dblens.sql_error'),
+            'driver' => $cm->driver($connection)->name(),
+            'library' => $library->for($connection),
         ]);
     }
 
-    public function run(string $connection, Request $request, ConnectionManager $cm, QueryRunner $runner)
+    public function run(string $connection, Request $request, ConnectionManager $cm, QueryRunner $runner, QueryLibrary $library)
     {
         $this->assertEnabled($connection);
         $cm->assertAllowed($connection);
@@ -47,12 +50,63 @@ class SqlController extends Controller
         } catch (\Throwable $e) {
             $error = $e->getMessage();
         }
+        if ($action !== 'explain') {
+            try {
+                $library->remember($connection, $sql, $result, $error);
+            } catch (\Throwable $e) {
+                report($e); // Only the history is missing; the query itself has run.
+            }
+        }
         return redirect()
             ->route('dblens.sql.show', ['connection' => $connection])
             ->with('dblens.sql', $sql)
             ->with('dblens.sql_result', $result)
             ->with('dblens.sql_error', $error)
             ->with('dblens.sql_action', $action);
+    }
+
+    /** Table and column names for the editor's completion. */
+    public function schema(string $connection, ConnectionManager $cm, SchemaInspector $schema)
+    {
+        $this->assertEnabled($connection);
+        $cm->assertAllowed($connection);
+        $visible = array_flip(array_column($schema->tables($connection), 'name'));
+        $columns = array_intersect_key($cm->driver($connection)->allColumns(), $visible);
+
+        return response()->json((object) array_map(fn ($c) => array_column($c, 'name'), $columns));
+    }
+
+    public function save(string $connection, Request $request, ConnectionManager $cm, QueryLibrary $library)
+    {
+        $this->assertEnabled($connection);
+        $cm->assertAllowed($connection);
+        $name = trim((string) $request->input('name', ''));
+        $sql = trim((string) $request->input('sql', ''));
+        $back = redirect()->route('dblens.sql.show', ['connection' => $connection])->with('dblens.sql', $sql);
+        if ($name === '' || $sql === '' || mb_strlen($name) > 120) {
+            return $back->with('dblens.error', 'Give the query a name of up to 120 characters.');
+        }
+        $library->save($connection, $name, $sql);
+
+        return $back->with('dblens.success', "Saved as [{$name}].");
+    }
+
+    public function forget(string $connection, string $id, ConnectionManager $cm, QueryLibrary $library)
+    {
+        $this->assertEnabled($connection);
+        $cm->assertAllowed($connection);
+        $library->forget($connection, $id);
+
+        return back()->with('dblens.success', 'Saved query removed.');
+    }
+
+    public function clearHistory(string $connection, ConnectionManager $cm, QueryLibrary $library)
+    {
+        $this->assertEnabled($connection);
+        $cm->assertAllowed($connection);
+        $library->clearHistory($connection);
+
+        return back()->with('dblens.success', 'Query history cleared.');
     }
 
     /** Download the result of a read as CSV or JSON. */

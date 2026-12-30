@@ -14,6 +14,7 @@ class AssetController extends Controller
     private const FILES = [
         'style' => ['dblens.css', 'text/css; charset=UTF-8'],
         'script' => ['alpine.min.js', 'text/javascript; charset=UTF-8'],
+        'sql-editor' => ['sql-editor.min.js', 'text/javascript; charset=UTF-8'],
     ];
 
     /** The asset's URL, with a version that changes whenever the file does. */

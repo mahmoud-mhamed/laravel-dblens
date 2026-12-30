@@ -198,6 +198,8 @@ return [
         'max_rows' => 1000,
         // Rows in a CSV / JSON download of a query's result.
         'export_max_rows' => 100000,
+        // Queries remembered per user and database, encrypted. 0 keeps none.
+        'history' => 50,
         'timeout_seconds' => 30,
     ],
 

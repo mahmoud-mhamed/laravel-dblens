@@ -169,7 +169,7 @@ class DbLensServiceProvider extends ServiceProvider
         // and they shouldn't count towards the throttle.
         $router->group($group, function () use ($router) {
             $router->get('/assets/{asset}', [AssetController::class, 'show'])
-                ->where('asset', 'style|script')
+                ->where('asset', 'style|script|sql-editor')
                 ->name('asset');
         });
 

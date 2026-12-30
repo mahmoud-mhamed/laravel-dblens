@@ -22,7 +22,7 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 📦 **JSON columns** detected at type and value level — opened in a full modal editor with pretty-print, minify, live validation, auto-minify on save
 - ↕️ Column sort, server-side pagination, configurable per-page
 - ⚡ **Approximate row count** on huge tables — uses engine stats instead of `COUNT(*)` (threshold configurable)
-- 🙈 Mask sensitive columns (`password`, `remember_token`, …) by name
+- 🙈 Mask sensitive columns (`password`, `remember_token`, …) by name — see [Masked columns](#masked-columns)
 
 ### Row CRUD
 - ✏️ Insert / edit / delete rows (icon-only action column)
@@ -46,7 +46,8 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 🧭 **EXPLAIN** button — driver-aware query plan (`EXPLAIN` / `EXPLAIN QUERY PLAN`) without executing the query
 - 🔒 Read-only by default; flip a config flag to enable writes. See [Read-only mode](#read-only-mode)
 - 🚪 `sql_editor.enabled = false` closes the editor (403) and hides its link
-- ✂️ Result-set truncation cap so a `SELECT *` on a huge table can't crash the page
+- ✂️ Reads at most `max_rows` rows, so a `SELECT *` on a huge table can't crash the page
+- ⏱️ `timeout_seconds` has the server cancel a slow read (not available on SQLite)
 
 ### Database objects
 - 🧩 Browse views, stored routines (procedures/functions), triggers, and events
@@ -92,7 +93,8 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 
 ### Export & Import
 - ⬇️ Per-table export → `SQL` (DROP + CREATE + batched INSERTs), `CSV`, or `JSON`
-- ⬇️ Full-database SQL dump (streamed; works on huge tables — uses a PDO cursor)
+- ⬇️ Full-database SQL dump, streamed row by row (on PostgreSQL, PDO holds one table in memory at a time)
+- 🙈 Masked columns are left out of exports unless `mask_exports` is off
 - ⬆️ Import SQL dump (transaction-wrapped; respects strings, backticks, line + block comments)
 - ⬆️ Import CSV into an existing table (header-based column matching or positional)
 
@@ -107,7 +109,8 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 ### Security
 - 🚫 Disabled in production by default (`enable_production = false`)
 - 🛂 Laravel **Gate** authorization (`viewDbLens`)
-- 🪣 Custom **file-based throttle** (doesn't depend on your cache driver)
+- 🪣 **Request throttle** per user and IP, built on Laravel's rate limiter (uses your cache store)
+- 📦 CSS and JS ship with the package — nothing is loaded from a CDN
 - 🔐 `read_only` flag that disables every mutation, regardless of route — see [Read-only mode](#read-only-mode)
 - ✅ Explicit confirmation flag required for destructive operations
 - 🎯 Allowlist of permitted DB connections (`config('dblens.connections.allowed')`)
@@ -181,6 +184,8 @@ php artisan vendor:publish --tag=dblens-views
 
 Creates `resources/views/vendor/dblens/`. Laravel will load views from this folder **instead of** the package's bundled views, so you can customize the look freely.
 
+The bundled stylesheet only contains the Tailwind classes the package's own views use. If your copies use others, link your own stylesheet from `layout.blade.php`. Copies published before v1.1.1 still load Tailwind and Alpine from a CDN; publish them again to switch.
+
 ### Re-publish (overwrite local copies)
 
 ```bash
@@ -227,7 +232,6 @@ php artisan config:cache
 composer remove mahmoud-mhamed/laravel-dblens
 rm  config/dblens.php
 rm -rf resources/views/vendor/dblens
-rm -rf storage/framework/cache/dblens   # throttle state
 ```
 
 ---
@@ -255,7 +259,7 @@ return [
     // Authorization: define this gate in a service provider
     'gate' => 'viewDbLens',
 
-    // Throttle (file-based, independent of your cache driver)
+    // Throttle (Laravel's rate limiter, kept in your cache store)
     'throttle' => ['enabled' => true, 'attempts' => 120, 'minutes' => 1],
 
     // Connections
@@ -283,6 +287,7 @@ return [
     'masked_columns' => [
         'password', 'remember_token', 'api_token', 'secret',
     ],
+    'mask_exports' => env('DBLENS_MASK_EXPORTS', true),
 
     // Require a `confirm=1` request flag for destructive operations
     'confirm_destructive' => true,
@@ -300,6 +305,7 @@ return [
 | `DBLENS_DOMAIN` | — | Mount on a subdomain |
 | `DBLENS_DEFAULT_CONNECTION` | `DB_CONNECTION` | Pre-selected connection |
 | `DBLENS_SQL_WRITES` | `false` | Allow INSERT/UPDATE/DELETE/ALTER in the SQL editor |
+| `DBLENS_MASK_EXPORTS` | `true` | Leave masked columns out of exports. Turn off for a full backup. |
 | `DBLENS_PASSWORD` | — | Dashboard password (bcrypt hash recommended). When unset, the password gate is skipped. |
 | `DBLENS_LOG_ACTIVITY` | `auto` | Activity log integration: `true` / `false` / `auto` (auto-enable when spatie/laravel-activitylog is installed and its table exists) |
 | `DBLENS_LOG_CONNECTION` | — | DB connection used by activity log writes (defaults to spatie's `activitylog.database_connection`) |
@@ -402,6 +408,15 @@ Read-only mode doesn't stop functions that act outside the transaction, such as 
 
 ---
 
+## Masked columns
+
+Values of the columns in `masked_columns` are replaced on the server, so they never reach the browser: not in the tables, row pages, search results, copied rows or exports. They can't be searched, sorted or filtered by value either. The edit form leaves them empty, and an empty field keeps the stored value.
+
+- **SQL dumps** hold `NULL` in their place, or `''` when the column is `NOT NULL`. Set `DBLENS_MASK_EXPORTS=false` for a backup you can fully restore.
+- **The SQL editor** masks by the column name in the result, so an alias still shows the value (`SELECT password AS p`). Where that matters, set `sql_editor.enabled` to `false`, or use a database user without access to the column.
+
+---
+
 ## URL map
 
 All routes are mounted under `config('dblens.viewer.path')` (default `/dblens`) and are named under the `dblens.` prefix.
@@ -459,12 +474,20 @@ src/
 │   └── SqliteDriver.php
 ├── Http/
 │   ├── Controllers/                Dashboard, Database, Table, Row, Schema, Sql, Export, Import
-│   └── Middleware/                 AuthorizeDbLens, DbLensThrottle (file-based)
+│   └── Middleware/                 AuthorizeDbLens, DbLensThrottle
 └── Console/Commands/
     └── DbLensInstallCommand.php
 ```
 
 Driver implementations isolate vendor-specific SQL. Adding a new driver = implementing `DriverInterface`.
+
+### Building the assets
+
+`resources/dist` is committed, so using the package needs no build step. After changing classes in the views, or the Alpine or Tailwind version in `package.json`:
+
+```bash
+npm install && npm run build
+```
 
 ---
 
@@ -490,4 +513,4 @@ Driver implementations isolate vendor-specific SQL. Adding a new driver = implem
 
 ## License
 
-MIT © [Mahmoud Mhamed](https://github.com/mahmoud-mhamed)
+[MIT](LICENSE) © [Mahmoud Mhamed](https://github.com/mahmoud-mhamed)

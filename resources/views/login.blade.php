@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login · DbLens</title>
-    <script src="https://cdn.tailwindcss.com"></script>
     <style>.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}</style>
+    <link rel="stylesheet" href="{{ \MahmoudMhamed\DbLens\Http\Controllers\AssetController::url('style') }}">
 </head>
 <body class="bg-slate-100">
 <div class="min-h-screen flex items-center justify-center p-5">

@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 /**
  * Microsoft SQL Server driver.
@@ -15,6 +16,8 @@ use Illuminate\Database\Connection;
  */
 class SqlServerDriver implements DriverInterface
 {
+    use StreamsRows;
+
     public function __construct(protected Connection $conn) {}
 
     public function connection(): Connection { return $this->conn; }
@@ -30,6 +33,19 @@ class SqlServerDriver implements DriverInterface
             return $callback();
         } finally {
             $this->conn->rollBack();
+        }
+    }
+
+    public function withLimits(callable $callback, int $seconds, int $rows): mixed
+    {
+        $pdo = $this->conn->getReadPdo();
+        $previous = $pdo->getAttribute(\PDO::SQLSRV_ATTR_QUERY_TIMEOUT);
+        $pdo->setAttribute(\PDO::SQLSRV_ATTR_QUERY_TIMEOUT, $seconds);
+
+        try {
+            return $callback();
+        } finally {
+            $pdo->setAttribute(\PDO::SQLSRV_ATTR_QUERY_TIMEOUT, $previous);
         }
     }
 

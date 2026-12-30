@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>DbLens — {{ $database ?? 'Database' }}{{ isset($table) ? ' · '.$table : '' }}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script defer src="{{ \MahmoudMhamed\DbLens\Http\Controllers\AssetController::url('script') }}"></script>
     <style>
         [x-cloak]{display:none!important}
         .truncate-cell{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -26,6 +25,7 @@
         .scroll-thin-dark::-webkit-scrollbar-thumb{background:rgba(100,116,139,.5);border-radius:8px;border:2px solid transparent;background-clip:content-box}
         .scroll-thin-dark::-webkit-scrollbar-thumb:hover{background:rgba(148,163,184,.8);background-clip:content-box;border:2px solid transparent}
     </style>
+    <link rel="stylesheet" href="{{ \MahmoudMhamed\DbLens\Http\Controllers\AssetController::url('style') }}">
 </head>
 <body class="bg-slate-100 text-slate-800">
 <div class="flex items-start">

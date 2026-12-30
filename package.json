@@ -1,0 +1,14 @@
+{
+    "name": "laravel-dblens-assets",
+    "private": true,
+    "license": "MIT",
+    "scripts": {
+        "build": "npm run build:css && npm run build:js",
+        "build:css": "tailwindcss -i resources/css/dblens.css -o resources/dist/dblens.css --minify",
+        "build:js": "node -e \"const fs=require('fs'),v=require('alpinejs/package.json').version;fs.writeFileSync('resources/dist/alpine.min.js','/*! alpinejs v'+v+' | MIT License | Copyright Caleb Porzio and contributors | https://alpinejs.dev */\\n'+fs.readFileSync('node_modules/alpinejs/dist/cdn.min.js','utf8'))\""
+    },
+    "devDependencies": {
+        "alpinejs": "3.17.6",
+        "tailwindcss": "3.4.19"
+    }
+}

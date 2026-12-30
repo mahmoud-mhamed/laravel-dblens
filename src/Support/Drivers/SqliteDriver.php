@@ -3,9 +3,12 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 class SqliteDriver implements DriverInterface
 {
+    use StreamsRows;
+
     public function __construct(protected Connection $conn) {}
 
     public function connection(): Connection { return $this->conn; }

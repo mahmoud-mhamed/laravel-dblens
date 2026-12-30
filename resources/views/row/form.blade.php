@@ -32,6 +32,7 @@
                 $old = old("row.{$name}", $row[$name] ?? ($isEdit ? null : $c['default']));
                 $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
                 $isPk = in_array($name, $primary_key, true);
+                $keepsMasked = $isEdit && \MahmoudMhamed\DbLens\Support\MaskedColumns::has($name);
                 $fk = $foreign_keys[$name] ?? null;
                 $phpEnumCases = ($enum_casts ?? [])[$name] ?? null;
                 $isText = (bool) preg_match('/text|json/i', $type);
@@ -58,6 +59,9 @@
                 <div class="col-span-9">
                     @if ($isAutoInc && ! $isEdit)
                         <input type="text" disabled placeholder="(auto)" class="{{ $inputClass }} bg-slate-50 text-slate-400">
+                    @elseif ($keepsMasked)
+                        <input type="text" name="row[{{ $name }}]" value="" autocomplete="off" class="{{ $inputClass }}"
+                               placeholder="{{ ($row[$name] ?? null) === null ? 'NULL' : 'hidden' }} — leave empty to keep it">
                     @elseif ($phpEnumCases)
                         <select name="row[{{ $name }}]" class="{{ $inputClass }}">
                             @if ($c['nullable']) <option value="__NULL__" {{ $old === null ? 'selected' : '' }}>— NULL —</option> @endif

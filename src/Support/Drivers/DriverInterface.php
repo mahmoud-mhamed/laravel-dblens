@@ -2,6 +2,7 @@
 
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
+use Generator;
 use Illuminate\Database\Connection;
 
 interface DriverInterface
@@ -17,6 +18,21 @@ interface DriverInterface
      * @param bool $explainsWrite the callback only asks for the plan of a write
      */
     public function readOnly(callable $callback, bool $explainsWrite = false): mixed;
+
+    /**
+     * Yield a query's rows one at a time, as arrays, without loading the whole
+     * result into memory where the driver allows it.
+     *
+     * @return Generator<int,array<string,mixed>>
+     */
+    public function stream(string $sql, array $bindings = []): Generator;
+
+    /**
+     * Run $callback with a time limit per query, and a hint to the server that
+     * only $rows rows will be read. Restores the connection's settings after.
+     * Best effort: SQLite has neither, and 0 seconds means no time limit.
+     */
+    public function withLimits(callable $callback, int $seconds, int $rows): mixed;
 
     public function quoteIdentifier(string $ident): string;
 

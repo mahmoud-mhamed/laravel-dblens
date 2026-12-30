@@ -2,12 +2,15 @@
 
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
+use Generator;
 use Illuminate\Database\Connection;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 class MySqlDriver implements DriverInterface
 {
     use RunsInReadOnlyTransaction;
+    use StreamsRows { stream as private streamRows; }
 
     public function __construct(protected Connection $conn) {}
 
@@ -24,6 +27,46 @@ class MySqlDriver implements DriverInterface
             $callback,
             $explainsWrite ? 'START TRANSACTION' : 'START TRANSACTION READ ONLY',
         );
+    }
+
+    public function stream(string $sql, array $bindings = []): Generator
+    {
+        // By default PDO loads a whole MySQL result into memory on execute.
+        $pdo = $this->conn->getReadPdo();
+        $attribute = class_exists(\Pdo\Mysql::class)
+            ? \Pdo\Mysql::ATTR_USE_BUFFERED_QUERY
+            : \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY;
+        $previous = $pdo->getAttribute($attribute);
+        $pdo->setAttribute($attribute, false);
+
+        try {
+            yield from $this->streamRows($sql, $bindings);
+        } finally {
+            $pdo->setAttribute($attribute, $previous);
+        }
+    }
+
+    public function withLimits(callable $callback, int $seconds, int $rows): mixed
+    {
+        $pdo = $this->conn->getReadPdo();
+        // Each server has only one of the two time limits: MySQL's is in
+        // milliseconds, MariaDB's in seconds.
+        $limits = ['sql_select_limit' => $rows, 'max_execution_time' => $seconds * 1000, 'max_statement_time' => $seconds];
+        $previous = $pdo->query("SHOW SESSION VARIABLES WHERE Variable_name IN ('" . implode("', '", array_keys($limits)) . "')")
+            ->fetchAll(\PDO::FETCH_KEY_PAIR);
+
+        foreach ($previous as $name => $value) $pdo->exec("SET SESSION {$name} = {$limits[$name]}");
+
+        try {
+            return $callback();
+        } finally {
+            try {
+                foreach ($previous as $name => $value) $pdo->exec("SET SESSION {$name} = {$value}");
+            } catch (\Throwable $e) {
+                // The connection is gone; a new one starts with its own defaults.
+                $this->conn->disconnect();
+            }
+        }
     }
 
     public function quoteIdentifier(string $ident): string

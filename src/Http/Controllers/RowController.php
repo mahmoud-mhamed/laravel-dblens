@@ -10,6 +10,7 @@ use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\RowEditor;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
+use MahmoudMhamed\DbLens\Support\MaskedColumns;
 
 class RowController extends Controller
 {
@@ -64,7 +65,7 @@ class RowController extends Controller
                     );
                     $incomingPreviews[$fk['name']] = [
                         'columns' => $pick,
-                        'rows' => array_map(fn ($r) => (array) $r, $previewRows),
+                        'rows' => array_map(fn ($r) => MaskedColumns::row((array) $r), $previewRows),
                         'pk' => $childPk,
                     ];
                 }
@@ -192,6 +193,10 @@ class RowController extends Controller
         if (empty($pkValues)) abort(404);
 
         $input = (array) $request->input('row', []);
+        // The form never shows a masked value, so an untouched field means "keep it".
+        foreach ($input as $col => $value) {
+            if (MaskedColumns::has((string) $col) && in_array($value, [null, '', MaskedColumns::TEXT], true)) unset($input[$col]);
+        }
 
         try {
             $editor->update($connection, $table, $pkValues, $input);
@@ -303,6 +308,8 @@ class RowController extends Controller
         }
 
         $data = (array) $row;
+        $json = MaskedColumns::row($data);
+        $data = MaskedColumns::forInsert($data, $schema->columns($connection, $table));
         $pdo = $driver->connection()->getPdo();
         $cols = array_map(fn ($c) => $driver->quoteIdentifier($c), array_keys($data));
         $vals = array_map(function ($v) use ($pdo) {
@@ -317,7 +324,7 @@ class RowController extends Controller
             . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ');';
 
         return response()->json([
-            'json' => json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'json' => json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             'sql' => $insert,
         ]);
     }
@@ -461,7 +468,7 @@ class RowController extends Controller
         ];
         $labelCol = null;
         foreach ($labelCandidates as $cand) {
-            if (in_array($cand, $foreignColNames, true)) { $labelCol = $cand; break; }
+            if (in_array($cand, $foreignColNames, true) && ! MaskedColumns::has($cand)) { $labelCol = $cand; break; }
         }
 
         $driver = $cm->driver($connection);

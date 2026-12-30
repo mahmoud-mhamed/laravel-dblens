@@ -5,6 +5,7 @@ namespace MahmoudMhamed\DbLens\Services;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Request;
 use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
+use MahmoudMhamed\DbLens\Support\MaskedColumns;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
 use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
@@ -43,7 +44,7 @@ class QueryRunner
         [$whereSql, $bindings] = $this->buildWhere($driver, $columns, $filters, $search);
 
         $orderSql = '';
-        if ($orderBy && in_array($orderBy, $columnNames, true)) {
+        if ($orderBy && in_array($orderBy, $columnNames, true) && ! MaskedColumns::has($orderBy)) {
             $orderSql = ' ORDER BY ' . $driver->quoteIdentifier($orderBy) . ' ' . $orderDir;
         } else {
             $pk = $this->schema()->primaryKey($connection, $table);
@@ -70,7 +71,7 @@ class QueryRunner
         $offset = ($page - 1) * $perPage;
         $sql = "SELECT * FROM {$qt}{$whereSql}{$orderSql} LIMIT {$perPage} OFFSET {$offset}";
         $rows = $conn->select($sql, $bindings);
-        $rows = array_map(fn ($r) => (array) $r, $rows);
+        $rows = array_map(fn ($r) => MaskedColumns::row((array) $r), $rows);
 
         $paginator = new LengthAwarePaginator(
             $rows, $total, $perPage, $page,
@@ -100,6 +101,12 @@ class QueryRunner
             $val = $f['value'] ?? null;
             if (! in_array($col, $columnNames, true)) continue;
             if (! in_array($op, $allowedOps, true)) continue;
+            // Matching on a hidden value would let it be guessed piece by piece.
+            // No rows, rather than all of them, so the filter isn't mistaken for a match.
+            if (MaskedColumns::has($col) && ! in_array($op, ['IS NULL', 'IS NOT NULL'], true)) {
+                $conds[] = '1 = 0';
+                continue;
+            }
             $qc = $driver->quoteIdentifier($col);
             if ($op === 'IS NULL' || $op === 'IS NOT NULL') {
                 $conds[] = "{$qc} {$op}";
@@ -113,6 +120,7 @@ class QueryRunner
         }
 
         if ($search !== '') {
+            $columns = array_filter($columns, fn ($c) => ! MaskedColumns::has($c['name']));
             $searchable = [];
             foreach ($columns as $c) {
                 $type = strtolower($c['type']);
@@ -142,7 +150,8 @@ class QueryRunner
     }
 
     /**
-     * Find a single row by primary key (composite supported).
+     * Find a single row by primary key (composite supported), with masked
+     * columns hidden.
      * $pkValues: ['col' => 'value', ...]
      */
     public function findRow(string $connection, string $table, array $pkValues): ?array
@@ -153,7 +162,7 @@ class QueryRunner
         [$where, $bindings] = PkClause::build($driver, $pkValues);
         $sql = "SELECT * FROM {$qt} WHERE {$where} LIMIT 1";
         $row = $driver->connection()->selectOne($sql, $bindings);
-        return $row ? (array) $row : null;
+        return $row ? MaskedColumns::row((array) $row) : null;
     }
 
     /**
@@ -175,7 +184,7 @@ class QueryRunner
         $results = [];
         foreach ($allTables as $t) {
             $columns = $driver->columns($t);
-            $textCols = array_values(array_filter($columns, fn ($c) => preg_match('/char|text|enum|json|uuid/i', $c['type'])));
+            $textCols = array_values(array_filter($columns, fn ($c) => preg_match('/char|text|enum|json|uuid/i', $c['type']) && ! MaskedColumns::has($c['name'])));
             if (empty($textCols)) continue;
             $qt = $driver->quoteIdentifier($t);
             $parts = [];
@@ -191,7 +200,7 @@ class QueryRunner
                 $count = (int) ($driver->connection()->selectOne($countSql, $bindings)->c ?? 0);
                 if ($count > 0) {
                     $sample = $driver->connection()->select($sampleSql, $bindings);
-                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => (array) $r, $sample)];
+                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row((array) $r), $sample)];
                 }
             } catch (\Throwable $e) {
                 // Per-table errors (timeout, permission, weird collation) are
@@ -239,7 +248,7 @@ class QueryRunner
         $start = microtime(true);
         $rows = $this->writesAllowed()
             ? $conn->select($explainSql)
-            : $this->selectReadOnly($driver, $explainSql);
+            : $this->readOnly($driver, $explainSql, fn () => $conn->select($explainSql));
         $duration = (int) ((microtime(true) - $start) * 1000);
         $arr = array_map(fn ($r) => (array) $r, $rows);
         $cols = $arr ? array_keys($arr[0]) : [];
@@ -261,18 +270,30 @@ class QueryRunner
 
     /**
      * Run a user-supplied statement that must not write. The text is checked
-     * first, then the database enforces the same rule while it runs.
+     * first, then the database enforces the same rule while $run executes it.
      */
-    protected function selectReadOnly(DriverInterface $driver, string $sql): array
+    protected function readOnly(DriverInterface $driver, string $sql, callable $run): array
     {
         if (! ReadOnlyGuard::isRead($sql, $driver->name())) {
             throw new \RuntimeException('DbLens: write queries are disabled. Enable dblens.sql_editor.allow_writes to allow them.');
         }
 
-        return $driver->readOnly(
-            fn () => $driver->connection()->select($sql),
-            ReadOnlyGuard::explainsWrite($sql, $driver->name()),
-        );
+        return $driver->readOnly($run, ReadOnlyGuard::explainsWrite($sql, $driver->name()));
+    }
+
+    /**
+     * Read a statement's rows, stopping one past $maxRows so the caller can
+     * tell that there were more.
+     */
+    protected function firstRows(DriverInterface $driver, string $sql, int $maxRows): array
+    {
+        $rows = [];
+        foreach ($driver->stream($sql) as $row) {
+            $rows[] = MaskedColumns::row($row);
+            if (count($rows) > $maxRows) break;
+        }
+
+        return $rows;
     }
 
     /**
@@ -289,10 +310,15 @@ class QueryRunner
 
         $start = microtime(true);
         if ($isRead) {
-            $maxRows = (int) config('dblens.sql_editor.max_rows', 1000);
-            $rows = $writesAllowed ? $conn->select($sql) : $this->selectReadOnly($driver, $sql);
+            $maxRows = max(1, (int) config('dblens.sql_editor.max_rows', 1000));
+            $seconds = max(0, (int) config('dblens.sql_editor.timeout_seconds', 30));
+            $read = fn () => $this->firstRows($driver, $sql, $maxRows);
+            $arr = $driver->withLimits(
+                fn () => $writesAllowed ? $read() : $this->readOnly($driver, $sql, $read),
+                $seconds,
+                $maxRows + 1,
+            );
             $duration = (int) ((microtime(true) - $start) * 1000);
-            $arr = array_map(fn ($r) => (array) $r, $rows);
             $cols = $arr ? array_keys($arr[0]) : [];
             return [
                 'type' => 'read',

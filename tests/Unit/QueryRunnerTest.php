@@ -136,3 +136,23 @@ it('keeps a connection that was already query_only that way', function () {
 
     $conn->statement('PRAGMA query_only = 0');
 });
+
+it('stops reading at max_rows instead of loading the whole result', function (bool $writes) {
+    config(['dblens.sql_editor.max_rows' => 100, 'dblens.sql_editor.allow_writes' => $writes]);
+
+    // Never ends, so this only returns if the rows past the limit aren't read.
+    $result = app(QueryRunner::class)->runRaw('sqlite', 'WITH RECURSIVE x(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM x) SELECT n FROM x');
+
+    expect($result['rows'])->toHaveCount(100);
+    expect($result['truncated'])->toBeTrue();
+    // The abandoned query doesn't hold up the next write.
+    expect(DB::connection('sqlite')->table('posts')->delete())->toBe(3);
+})->with(['read-only' => false, 'writes allowed' => true]);
+
+it('is not truncated at exactly max_rows', function () {
+    config(['dblens.sql_editor.max_rows' => 3]);
+
+    $result = app(QueryRunner::class)->runRaw('sqlite', 'SELECT * FROM posts');
+    expect($result['rows'])->toHaveCount(3);
+    expect($result['truncated'])->toBeFalse();
+});

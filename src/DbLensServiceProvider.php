@@ -11,6 +11,7 @@ use MahmoudMhamed\DbLens\Console\Commands\DbLensMakeMigrationCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensMakeModelCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensMakeSeederCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensPublishConfigCommand;
+use MahmoudMhamed\DbLens\Http\Controllers\AssetController;
 use MahmoudMhamed\DbLens\Http\Middleware\AuthorizeDbLens;
 use MahmoudMhamed\DbLens\Http\Middleware\DbLensThrottle;
 use MahmoudMhamed\DbLens\Services\ActivityContext;
@@ -41,7 +42,7 @@ class DbLensServiceProvider extends ServiceProvider
             $app->make(ActivityLogger::class),
             $app->make(SchemaInspector::class),
         ));
-        $this->app->singleton(Exporter::class, fn ($app) => new Exporter($app->make(ConnectionManager::class), $app->make(SchemaInspector::class)));
+        $this->app->singleton(Exporter::class, fn ($app) => new Exporter($app->make(ConnectionManager::class), $app->make(SchemaInspector::class), $app->make(QueryRunner::class)));
         $this->app->singleton(Importer::class, fn ($app) => new Importer($app->make(ConnectionManager::class), $app->make(SchemaInspector::class)));
         $this->app->singleton(ModelCastResolver::class, fn () => new ModelCastResolver());
         $this->app->singleton(ErViewStorage::class, fn () => new ErViewStorage());
@@ -153,12 +154,21 @@ class DbLensServiceProvider extends ServiceProvider
 
         $router->middlewareGroup('dblens', $middleware);
 
-        $router->group([
+        $group = [
             'prefix' => config('dblens.viewer.path', 'dblens'),
             'domain' => config('dblens.viewer.domain'),
-            'middleware' => 'dblens',
             'as' => 'dblens.',
-        ], function () {
+        ];
+
+        // Library CSS and JS only. No middleware: the login page needs them too,
+        // and they shouldn't count towards the throttle.
+        $router->group($group, function () use ($router) {
+            $router->get('/assets/{asset}', [AssetController::class, 'show'])
+                ->where('asset', 'style|script')
+                ->name('asset');
+        });
+
+        $router->group($group + ['middleware' => 'dblens'], function () {
             $this->loadRoutesFrom(__DIR__ . '/../routes/web.php');
         });
     }

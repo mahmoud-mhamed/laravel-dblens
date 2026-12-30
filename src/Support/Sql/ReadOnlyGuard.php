@@ -62,6 +62,13 @@ class ReadOnlyGuard
         };
     }
 
+    /** Is this a read that returns rows from a SELECT, rather than SHOW or EXPLAIN? */
+    public static function isSelect(string $sql, string $driver): bool
+    {
+        return self::isRead($sql, $driver)
+            && preg_match('/^[\s(]*(SELECT|WITH)\b/i', (string) self::code($sql, $driver)) === 1;
+    }
+
     /** Is this an EXPLAIN that shows the plan of a write, without running it? */
     public static function explainsWrite(string $sql, string $driver): bool
     {

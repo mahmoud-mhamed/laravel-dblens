@@ -117,3 +117,86 @@ it('makes the database refuse a plain DELETE', function () {
         ->toThrow(QueryException::class);
     expect($this->conn->table('dblens_ro_posts')->count())->toBe(2);
 });
+
+it('never loads more than max_rows of a big result', function (string $limit) {
+    config(['dblens.sql_editor.max_rows' => 100]);
+    // 4^9 = 262,144 rows of 200 bytes.
+    $digits = '(SELECT 1 AS d UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4)';
+    $sql = "SELECT repeat('x', 200) AS v FROM " . implode(', ', array_map(fn ($i) => "{$digits} t{$i}", range(1, 9))) . $limit;
+
+    memory_reset_peak_usage();
+    $before = memory_get_usage();
+    $result = app(QueryRunner::class)->runRaw('server', $sql);
+
+    expect($result['rows'])->toHaveCount(100);
+    expect($result['truncated'])->toBeTrue();
+    expect(memory_get_peak_usage() - $before)->toBeLessThan(2 * 1024 * 1024);
+})->with(['no LIMIT' => '', 'a LIMIT of its own' => ' LIMIT 1000000']);
+
+it('cancels a read at timeout_seconds', function () {
+    config(['dblens.sql_editor.timeout_seconds' => 1]);
+    $rows = '(SELECT 1 AS d' . str_repeat(' UNION ALL SELECT 1', 40) . ')';
+    $sql = 'SELECT COUNT(*) FROM ' . implode(', ', array_map(fn ($i) => "{$rows} t{$i}", range(1, 8)));
+
+    $start = microtime(true);
+    expect(fn () => app(QueryRunner::class)->runRaw('server', $sql))->toThrow(PDOException::class);
+    expect(microtime(true) - $start)->toBeLessThan(5);
+});
+
+it('restores the connection settings it changes', function (string $sql) {
+    $settings = fn () => $this->pgsql
+        ? $this->conn->select("SELECT current_setting('statement_timeout') AS t, current_setting('transaction_read_only') AS r")
+        : [
+            $this->conn->select("SHOW SESSION VARIABLES WHERE Variable_name IN ('sql_select_limit', 'max_execution_time', 'max_statement_time', 'transaction_read_only')"),
+            $this->conn->getPdo()->getAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY),
+        ];
+    $this->conn->statement($this->pgsql ? "SET statement_timeout = '7s'" : 'SET SESSION sql_select_limit = 5000');
+    $before = $settings();
+
+    config(['dblens.sql_editor.max_rows' => 1]);
+    try { app(QueryRunner::class)->runRaw('server', $sql); } catch (PDOException) {}
+
+    expect($settings())->toEqual($before);
+})->with(['SELECT * FROM dblens_ro_posts', 'SELECT * FROM no_such_table', 'SELECT dblens_ro_wipe()']);
+
+it('exports a table without loading it, and imports the full dump back', function () {
+    config(['dblens.read_only' => false]);
+    Illuminate\Support\Facades\Gate::define('viewDbLens', fn ($user = null) => true);
+    // Sorts first and references dblens_ro_posts, so table order alone can't restore it.
+    Schema::connection('server')->dropIfExists('dblens_ro_child');
+    Schema::connection('server')->create('dblens_ro_child', function ($t) {
+        $t->id();
+        $t->foreignId('post_id')->constrained('dblens_ro_posts');
+        $t->text('body');
+    });
+
+    try {
+        $this->conn->table('dblens_ro_child')->insert(array_fill(0, 2000, ['post_id' => 1, 'body' => str_repeat("é'\\;\n", 1000) . '\\']));
+        $before = $this->conn->selectOne('SELECT COUNT(*) AS c, MIN(body) AS lo, MAX(body) AS hi FROM dblens_ro_child');
+
+        // The table holds 12 MB. A first, small export loads the classes involved.
+        foreach (['dblens_ro_posts', 'dblens_ro_child'] as $table) {
+            memory_reset_peak_usage();
+            $usage = memory_get_usage();
+            ob_start(fn () => '', 4096); // Discard the output instead of collecting it.
+            $this->get("/dblens/server/t/{$table}/export?format=json")->baseResponse->sendContent();
+            ob_end_clean();
+        }
+        if (! $this->pgsql) expect(memory_get_peak_usage() - $usage)->toBeLessThan(2 * 1024 * 1024);
+
+        $dump = Illuminate\Http\UploadedFile::fake()->createWithContent('dump.sql', $this->get('/dblens/server/export')->streamedContent());
+        if ($this->pgsql) return; // Its dumps hold data only, so there is nothing to restore into.
+
+        Schema::connection('server')->disableForeignKeyConstraints();
+        Schema::connection('server')->drop('dblens_ro_child');
+        Schema::connection('server')->drop('dblens_ro_posts');
+        Schema::connection('server')->enableForeignKeyConstraints();
+
+        $this->post('/dblens/server/import', ['sql_file' => $dump]);
+        expect(session('dblens.error'))->toBeNull();
+        expect($this->conn->selectOne('SELECT COUNT(*) AS c, MIN(body) AS lo, MAX(body) AS hi FROM dblens_ro_child'))->toEqual($before);
+        expect($this->conn->selectOne('SELECT @@SESSION.foreign_key_checks AS v')->v)->toBe(1);
+    } finally {
+        Schema::connection('server')->dropIfExists('dblens_ro_child');
+    }
+});

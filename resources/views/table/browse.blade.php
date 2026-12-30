@@ -251,7 +251,7 @@
 
                     <select form="dblensFilterForm" :name="`filters[${i}][column]`" x-model="f.column" class="px-2 py-1 border border-slate-300 rounded text-sm mono w-44">
                         @foreach ($columns as $c)
-                            <option value="{{ $c['name'] }}">{{ $c['name'] }}</option>
+                            <option value="{{ $c['name'] }}">{{ $c['name'] }}{{ in_array(strtolower($c['name']), $masked, true) ? ' (hidden, NULL checks only)' : '' }}</option>
                         @endforeach
                     </select>
                     <select form="dblensFilterForm" :name="`filters[${i}][op]`" x-model="f.op" class="px-2 py-1 border border-slate-300 rounded text-sm mono w-32">
@@ -362,11 +362,15 @@
                                 $sortClass = $isSorted ? 'text-sky-600' : 'text-slate-300';
                             @endphp
                             <th class="px-3 py-2 text-left mono whitespace-nowrap align-top" x-show="visible('{{ $c['name'] }}')">
+                                @if (in_array(strtolower($c['name']), $masked, true))
+                                    <span title="Hidden column: can't be sorted, searched or filtered by value">{{ $c['name'] }}</span>
+                                @else
                                 <a href="{{ request()->fullUrlWithQuery(['order_by' => $c['name'], 'order_dir' => $dir]) }}"
                                    class="inline-flex items-center gap-1 hover:text-sky-600 group">
                                     <span>{{ $c['name'] }}</span>
                                     <span class="{{ $sortClass }} group-hover:text-sky-600 text-xs">{{ $sortIcon }}</span>
                                 </a>
+                                @endif
                                 @if ($isPk) <span class="text-amber-600" title="Primary key">🔑</span> @endif
                                 @if ($isFk) <span class="text-violet-600" title="FK → {{ $foreign_keys[$c['name']]['foreign_table'] }}.{{ $foreign_keys[$c['name']]['foreign_column'] }}">🔗</span> @endif
                                 <div class="text-xs text-slate-400 font-normal">{{ $c['type'] }}</div>
@@ -815,7 +819,7 @@
                 @endforeach
             </select>
         </form>
-        <div>{{ $paginator->withQueryString()->links() }}</div>
+        <div>{{ $paginator->withQueryString()->links('dblens::partials.pagination') }}</div>
     </div>
 
     <details class="mt-3 text-xs text-slate-500">

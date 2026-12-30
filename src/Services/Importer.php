@@ -36,7 +36,10 @@ class Importer
             throw new RuntimeException("SQL file exceeds the {$mb} MB import limit (configure dblens.import.max_sql_bytes to change).");
         }
 
-        $statements = $this->splitStatements(file_get_contents($path) ?: '');
+        $statements = $this->splitStatements(
+            file_get_contents($path) ?: '',
+            in_array($conn->getDriverName(), ['mysql', 'mariadb'], true),
+        );
         $count = count($statements);
         $executed = 0;
 
@@ -89,7 +92,7 @@ class Importer
         $tableColumns = array_map(fn ($c) => $c['name'], $this->schema->columns($connection, $table));
 
         $file = new SplFileObject($path);
-        $file->setCsvControl($delimiter);
+        $file->setCsvControl($delimiter, '"', '');
         $file->setFlags(SplFileObject::READ_CSV | SplFileObject::SKIP_EMPTY | SplFileObject::READ_AHEAD);
 
         $header = null;
@@ -180,9 +183,11 @@ class Importer
      * Split a SQL dump into statements, respecting strings and -- /* */
     /* comments.
      *
+     * @param  bool  $escapes  whether a backslash escapes the next character
+     *                         inside quotes, as it does on MySQL only
      * @return array<int,string>
      */
-    protected function splitStatements(string $sql): array
+    protected function splitStatements(string $sql, bool $escapes = true): array
     {
         $statements = [];
         $buf = '';
@@ -208,8 +213,14 @@ class Importer
                 if ($ch === '/' && $next === '*') { $inBlockComment = true; $i++; continue; }
             }
 
-            if (! $inDouble && ! $inBacktick && $ch === "'" && ($i === 0 || $sql[$i-1] !== '\\')) $inSingle = ! $inSingle;
-            elseif (! $inSingle && ! $inBacktick && $ch === '"' && ($i === 0 || $sql[$i-1] !== '\\')) $inDouble = ! $inDouble;
+            if ($escapes && $ch === '\\' && ($inSingle || $inDouble)) {
+                $buf .= $ch . $next;
+                $i++;
+                continue;
+            }
+
+            if (! $inDouble && ! $inBacktick && $ch === "'") $inSingle = ! $inSingle;
+            elseif (! $inSingle && ! $inBacktick && $ch === '"') $inDouble = ! $inDouble;
             elseif (! $inSingle && ! $inDouble && $ch === '`') $inBacktick = ! $inBacktick;
 
             if ($ch === ';' && ! $inSingle && ! $inDouble && ! $inBacktick) {

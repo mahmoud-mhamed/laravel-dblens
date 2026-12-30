@@ -127,6 +127,9 @@ return [
     | enabled      — false returns 403 for the editor's routes and hides its link
     | allow_writes — false accepts a single read-only statement at a time and
     |                runs it in a read-only transaction. Always off in read_only.
+    | max_rows     — rows read from the result; the rest is never loaded
+    | timeout_seconds — the server cancels a read that takes longer. 0 = no limit.
+    |                Not available on SQLite.
     |
     */
     'sql_editor' => [
@@ -325,6 +328,12 @@ return [
     | Column names whose values will be masked in browse / row views. Match
     | is case-insensitive against the column name.
     |
+    | The values are replaced on the server, in every page and in copied rows,
+    | and the columns can't be searched, filtered or sorted by. The SQL editor
+    | masks by the name in the result, so an alias (`SELECT password AS p`)
+    | still shows the value: turn the editor off, or use a database user without
+    | access to the column, where that matters.
+    |
     */
     'masked_columns' => [
         'password',
@@ -332,6 +341,10 @@ return [
         'api_token',
         'secret',
     ],
+
+    // Hide masked columns in exports too. SQL dumps then hold NULL (or '' when
+    // the column is NOT NULL) in their place, so turn it off for a full backup.
+    'mask_exports' => env('DBLENS_MASK_EXPORTS', true),
 
     /*
     |--------------------------------------------------------------------------

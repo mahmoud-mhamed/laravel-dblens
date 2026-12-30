@@ -8,6 +8,7 @@ use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\ModelCastResolver;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\MaskedColumns;
 
 class TableController extends Controller
 {
@@ -98,10 +99,11 @@ class TableController extends Controller
         // Choose label column: ?label= override, else first sensible candidate, else PK.
         $candidates = ['name','title','label','code','slug','email','username'];
         $label = $request->query('label');
-        if (! $label || ! in_array($label, $columnNames, true)) {
+        $shown = array_values(array_filter($columnNames, fn ($c) => ! MaskedColumns::has($c)));
+        if (! $label || ! in_array($label, $shown, true)) {
             $label = null;
             foreach ($candidates as $c) {
-                if (in_array($c, $columnNames, true)) { $label = $c; break; }
+                if (in_array($c, $shown, true)) { $label = $c; break; }
             }
         }
         $pk = $schema->primaryKey($connection, $table);
@@ -131,7 +133,7 @@ class TableController extends Controller
             'parent_col' => $selfFk['column'],
             'label_col' => $label,
             'truncated' => $truncated,
-            'label_candidates' => array_values(array_filter($columnNames, fn ($c) => in_array($c, $candidates, true) || $c === $pkCol)),
+            'label_candidates' => array_values(array_filter($shown, fn ($c) => in_array($c, $candidates, true) || $c === $pkCol)),
         ]);
     }
 

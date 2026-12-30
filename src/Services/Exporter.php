@@ -3,10 +3,14 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use Generator;
+use MahmoudMhamed\DbLens\Support\MaskedColumns;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class Exporter
 {
+    /** Binary values would otherwise make json_encode() fail and drop the row. */
+    private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
+
     public function __construct(
         protected ConnectionManager $cm,
         protected SchemaInspector $schema,
@@ -32,7 +36,7 @@ class Exporter
             match ($format) {
                 'csv' => $this->writeCsv($stream, $connection, $table, $whereSql, $bindings),
                 'json' => $this->writeJson($stream, $connection, $table, $whereSql, $bindings),
-                default => $this->writeSqlTable($stream, $connection, $table, true, true, $whereSql, $bindings),
+                default => $this->withoutForeignKeys($stream, $connection, fn () => $this->writeSqlTable($stream, $connection, $table, true, true, $whereSql, $bindings)),
             };
             fclose($stream);
         }, 200, [
@@ -89,12 +93,14 @@ class Exporter
             fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n");
             fwrite($stream, "-- Structure: " . count($structureSet) . " table(s) · Data: " . count($dataSet) . " table(s)\n\n");
 
-            foreach ($valid as $t) {
-                $withCreate = isset($structureSet[$t]);
-                $withData = isset($dataSet[$t]);
-                fwrite($stream, "\n-- ───────── {$t} ─────────\n");
-                $this->writeSqlTable($stream, $connection, $t, $withCreate, $withData);
-            }
+            $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $valid, $structureSet, $dataSet) {
+                foreach ($valid as $t) {
+                    $withCreate = isset($structureSet[$t]);
+                    $withData = isset($dataSet[$t]);
+                    fwrite($stream, "\n-- ───────── {$t} ─────────\n");
+                    $this->writeSqlTable($stream, $connection, $t, $withCreate, $withData);
+                }
+            });
             fclose($stream);
         }, 200, [
             'Content-Type' => 'application/sql',
@@ -116,23 +122,23 @@ class Exporter
 
         return new StreamedResponse(function () use ($connection, $valid) {
             $tmp = tempnam(sys_get_temp_dir(), 'dblens-csv-');
+            $parts = [];
             $zip = new \ZipArchive();
             $zip->open($tmp, \ZipArchive::OVERWRITE);
 
             foreach ($valid as $table) {
-                $csvTmp = tempnam(sys_get_temp_dir(), 'dblens-csv-row-');
+                $csvTmp = $parts[] = tempnam(sys_get_temp_dir(), 'dblens-csv-row-');
                 $fh = fopen($csvTmp, 'w');
                 $this->writeCsv($fh, $connection, $table);
                 fclose($fh);
                 $zip->addFile($csvTmp, $table . '.csv');
-                // ZipArchive keeps file handles open until close — files survive past tempnam GC
             }
             $zip->close();
 
             readfile($tmp);
             @unlink($tmp);
-            // Clean csv tmp files: ZipArchive::close consumed them already
-            foreach (glob(sys_get_temp_dir() . '/dblens-csv-row-*') ?: [] as $f) @unlink($f);
+            // Only this request's files: another export may be running.
+            foreach ($parts as $f) @unlink($f);
         }, 200, [
             'Content-Type' => 'application/zip',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
@@ -161,7 +167,7 @@ class Exporter
                 $firstRow = true;
                 foreach ($this->rowGenerator($connection, $table) as $row) {
                     $sep = $firstRow ? "\n" : ",\n";
-                    fwrite($stream, $sep . '    ' . json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+                    fwrite($stream, $sep . '    ' . json_encode($row, self::JSON_FLAGS));
                     $firstRow = false;
                 }
                 fwrite($stream, ($firstRow ? '' : "\n  ") . ']');
@@ -185,10 +191,12 @@ class Exporter
         return new StreamedResponse(function () use ($connection, $tables) {
             $stream = fopen('php://output', 'w');
             fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n\n");
-            foreach ($tables as $t) {
-                fwrite($stream, "\n-- ───────── {$t} ─────────\n");
-                $this->writeSqlTable($stream, $connection, $t, true);
-            }
+            $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $tables) {
+                foreach ($tables as $t) {
+                    fwrite($stream, "\n-- ───────── {$t} ─────────\n");
+                    $this->writeSqlTable($stream, $connection, $t, true);
+                }
+            });
             fclose($stream);
         }, 200, [
             'Content-Type' => 'application/sql',
@@ -202,13 +210,13 @@ class Exporter
     {
         $columns = $this->schema->columns($connection, $table);
         $colNames = array_map(fn ($c) => $c['name'], $columns);
-        fputcsv($stream, $colNames);
+        fputcsv($stream, $colNames, escape: '');
         foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings) as $row) {
             $out = [];
             foreach ($colNames as $c) {
                 $out[] = $row[$c] ?? '';
             }
-            fputcsv($stream, $out);
+            fputcsv($stream, $out, escape: '');
         }
     }
 
@@ -218,10 +226,34 @@ class Exporter
         $first = true;
         foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings) as $row) {
             $prefix = $first ? "\n" : ",\n";
-            fwrite($stream, $prefix . '  ' . json_encode($row, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            fwrite($stream, $prefix . '  ' . json_encode($row, self::JSON_FLAGS));
             $first = false;
         }
         fwrite($stream, "\n]\n");
+    }
+
+    /**
+     * Turn foreign-key checks off around a dump. Tables are written by name, so
+     * a table can come before the one it references, or be dropped after it.
+     */
+    protected function withoutForeignKeys($stream, string $connection, callable $write): void
+    {
+        $driver = $this->cm->driver($connection);
+        [$off, $restore] = match ($driver->name()) {
+            'mysql' => [
+                'SET @DBLENS_FK = @@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS = 0',
+                'SET FOREIGN_KEY_CHECKS = @DBLENS_FK',
+            ],
+            'sqlite' => [
+                'PRAGMA foreign_keys = OFF',
+                'PRAGMA foreign_keys = ' . (int) $driver->connection()->scalar('PRAGMA foreign_keys'),
+            ],
+            default => [null, null],
+        };
+
+        if ($off) fwrite($stream, "{$off};\n");
+        $write();
+        if ($restore) fwrite($stream, "{$restore};\n");
     }
 
     protected function writeSqlTable($stream, string $connection, string $table, bool $withCreate, bool $withData = true, string $whereSql = '', array $bindings = []): void
@@ -246,9 +278,15 @@ class Exporter
         $quotedCols = implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), $colNames));
         $pdo = $driver->connection()->getPdo();
 
+        $hidden = config('dblens.mask_exports', true) ? array_filter($colNames, MaskedColumns::has(...)) : [];
+        if ($hidden !== []) {
+            fwrite($stream, '-- Values left out (dblens.mask_exports): ' . implode(', ', $hidden) . "\n");
+        }
+
         $batch = [];
         $batchSize = 100;
-        foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings) as $row) {
+        foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings, mask: false) as $row) {
+            if ($hidden !== []) $row = MaskedColumns::forInsert($row, $columns);
             $vals = [];
             foreach ($colNames as $c) {
                 $v = $row[$c] ?? null;
@@ -273,17 +311,15 @@ class Exporter
     }
 
     /**
-     * Yield rows one-at-a-time using PDO cursor to keep memory low.
+     * Yield rows one at a time to keep memory low, with masked columns hidden.
      */
-    protected function rowGenerator(string $connection, string $table, string $whereSql = '', array $bindings = []): Generator
+    protected function rowGenerator(string $connection, string $table, string $whereSql = '', array $bindings = [], bool $mask = true): Generator
     {
         $driver = $this->cm->driver($connection);
-        $pdo = $driver->connection()->getPdo();
-        $sql = 'SELECT * FROM ' . $driver->quoteIdentifier($table) . $whereSql;
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($bindings);
-        while ($row = $stmt->fetch(\PDO::FETCH_ASSOC)) {
-            yield $row;
+        $mask = $mask && config('dblens.mask_exports', true);
+
+        foreach ($driver->stream('SELECT * FROM ' . $driver->quoteIdentifier($table) . $whereSql, $bindings) as $row) {
+            yield $mask ? MaskedColumns::row($row) : $row;
         }
     }
 }

@@ -2,12 +2,16 @@
 
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
+use Generator;
 use Illuminate\Database\Connection;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
+use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
 class PgsqlDriver implements DriverInterface
 {
     use RunsInReadOnlyTransaction;
+    use StreamsRows { stream as private streamRows; }
 
     public function __construct(protected Connection $conn) {}
 
@@ -18,6 +22,42 @@ class PgsqlDriver implements DriverInterface
     public function readOnly(callable $callback, bool $explainsWrite = false): mixed
     {
         return $this->inReadOnlyTransaction($callback, 'BEGIN READ ONLY', 'SET TRANSACTION READ ONLY');
+    }
+
+    public function stream(string $sql, array $bindings = []): Generator
+    {
+        // PDO loads a whole PostgreSQL result into memory on execute. A cursor
+        // avoids that, but needs a transaction and a plain SELECT.
+        if ($bindings !== [] || ! $this->conn->getReadPdo()->inTransaction() || ! ReadOnlyGuard::isSelect($sql, 'pgsql')) {
+            yield from $this->streamRows($sql, $bindings);
+
+            return;
+        }
+
+        $this->conn->getReadPdo()->exec('DECLARE dblens_rows NO SCROLL CURSOR FOR ' . $sql);
+        do {
+            $batch = $this->conn->select('FETCH FORWARD 500 FROM dblens_rows');
+            foreach ($batch as $row) yield (array) $row;
+        } while ($batch !== []);
+        $this->conn->getReadPdo()->exec('CLOSE dblens_rows');
+    }
+
+    public function withLimits(callable $callback, int $seconds, int $rows): mixed
+    {
+        $pdo = $this->conn->getReadPdo();
+        $previous = $pdo->query("SELECT current_setting('statement_timeout')")->fetchColumn();
+        $pdo->exec('SET statement_timeout = ' . $seconds * 1000);
+
+        try {
+            return $callback();
+        } finally {
+            try {
+                $pdo->exec('SET statement_timeout = ' . $pdo->quote($previous));
+            } catch (\Throwable $e) {
+                // The host app's own transaction has failed. Rolling it back,
+                // which it now has to do, also restores the setting.
+            }
+        }
     }
 
     public function quoteIdentifier(string $ident): string

@@ -22,6 +22,9 @@ return [
     | When true the package will refuse any INSERT/UPDATE/DELETE/ALTER/DROP
     | operation. Useful for production / shared environments.
     |
+    | For a hard guarantee, also point DbLens at a connection whose database
+    | user only has read privileges.
+    |
     */
     'read_only' => env('DBLENS_READONLY', false),
 
@@ -120,6 +123,11 @@ return [
     |--------------------------------------------------------------------------
     | SQL Editor
     |--------------------------------------------------------------------------
+    |
+    | enabled      — false returns 403 for the editor's routes and hides its link
+    | allow_writes — false accepts a single read-only statement at a time and
+    |                runs it in a read-only transaction. Always off in read_only.
+    |
     */
     'sql_editor' => [
         'enabled' => true,

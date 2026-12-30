@@ -11,7 +11,8 @@ beforeEach(function () {
 afterEach(fn () => Schema::connection('sqlite')->dropIfExists('widgets'));
 
 it('dashboard responds', function () {
-    $this->get('/dblens')->assertOk();
+    // Redirects to the default connection's database page.
+    $this->followingRedirects()->get('/dblens')->assertOk();
 });
 
 it('table browse responds', function () {

@@ -4,7 +4,9 @@ namespace MahmoudMhamed\DbLens\Services;
 
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Request;
+use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
+use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
 class QueryRunner
 {
@@ -220,6 +222,10 @@ class QueryRunner
     {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
+        if ($driver->name() === 'sqlsrv') {
+            // T-SQL has no EXPLAIN, so the statement after the word could run on its own.
+            throw new \RuntimeException('EXPLAIN is not supported on SQL Server.');
+        }
         $trimmed = ltrim($sql);
         if (! preg_match('/^(SELECT|WITH|UPDATE|DELETE|INSERT)\b/i', $trimmed)) {
             throw new \RuntimeException('EXPLAIN supports SELECT/WITH/UPDATE/DELETE/INSERT statements.');
@@ -231,7 +237,9 @@ class QueryRunner
             default  => 'EXPLAIN '.$stripped,
         };
         $start = microtime(true);
-        $rows = $conn->select($explainSql);
+        $rows = $this->writesAllowed()
+            ? $conn->select($explainSql)
+            : $this->selectReadOnly($driver, $explainSql);
         $duration = (int) ((microtime(true) - $start) * 1000);
         $arr = array_map(fn ($r) => (array) $r, $rows);
         $cols = $arr ? array_keys($arr[0]) : [];
@@ -246,6 +254,27 @@ class QueryRunner
         ];
     }
 
+    protected function writesAllowed(): bool
+    {
+        return (bool) config('dblens.sql_editor.allow_writes', false) && ! config('dblens.read_only', false);
+    }
+
+    /**
+     * Run a user-supplied statement that must not write. The text is checked
+     * first, then the database enforces the same rule while it runs.
+     */
+    protected function selectReadOnly(DriverInterface $driver, string $sql): array
+    {
+        if (! ReadOnlyGuard::isRead($sql, $driver->name())) {
+            throw new \RuntimeException('DbLens: write queries are disabled. Enable dblens.sql_editor.allow_writes to allow them.');
+        }
+
+        return $driver->readOnly(
+            fn () => $driver->connection()->select($sql),
+            ReadOnlyGuard::explainsWrite($sql, $driver->name()),
+        );
+    }
+
     /**
      * Execute a raw SQL statement. Returns ['type','rows','columns','affected','duration_ms'].
      */
@@ -253,16 +282,15 @@ class QueryRunner
     {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
-        $isRead = (bool) preg_match('/^\s*(SELECT|SHOW|EXPLAIN|DESC|DESCRIBE|PRAGMA|WITH)\b/i', $sql);
-        $writesAllowed = (bool) config('dblens.sql_editor.allow_writes', false) && ! config('dblens.read_only', false);
-        if (! $isRead && ! $writesAllowed) {
-            throw new \RuntimeException('DbLens: write queries are disabled. Enable dblens.sql_editor.allow_writes to allow them.');
-        }
+        $writesAllowed = $this->writesAllowed();
+        // With writes allowed this only picks how to run the statement.
+        $isRead = ! $writesAllowed
+            || (bool) preg_match('/^\s*(SELECT|SHOW|EXPLAIN|DESC|DESCRIBE|PRAGMA|WITH)\b/i', $sql);
 
         $start = microtime(true);
         if ($isRead) {
             $maxRows = (int) config('dblens.sql_editor.max_rows', 1000);
-            $rows = $conn->select($sql);
+            $rows = $writesAllowed ? $conn->select($sql) : $this->selectReadOnly($driver, $sql);
             $duration = (int) ((microtime(true) - $start) * 1000);
             $arr = array_map(fn ($r) => (array) $r, $rows);
             $cols = $arr ? array_keys($arr[0]) : [];

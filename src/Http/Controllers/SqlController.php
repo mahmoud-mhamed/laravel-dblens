@@ -10,8 +10,14 @@ use MahmoudMhamed\DbLens\Services\SchemaInspector;
 
 class SqlController extends Controller
 {
+    protected function assertEnabled(): void
+    {
+        abort_unless(config('dblens.sql_editor.enabled', true), 403, 'The SQL editor is disabled.');
+    }
+
     public function show(string $connection, ConnectionManager $cm, SchemaInspector $schema)
     {
+        $this->assertEnabled();
         $cm->assertAllowed($connection);
         return view('dblens::sql.editor', [
             'connection' => $connection,
@@ -26,6 +32,7 @@ class SqlController extends Controller
 
     public function run(string $connection, Request $request, ConnectionManager $cm, QueryRunner $runner)
     {
+        $this->assertEnabled();
         $cm->assertAllowed($connection);
         $sql = (string) $request->input('sql', '');
         $action = $request->input('action', 'run');

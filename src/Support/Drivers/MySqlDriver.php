@@ -3,14 +3,28 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 
 class MySqlDriver implements DriverInterface
 {
+    use RunsInReadOnlyTransaction;
+
     public function __construct(protected Connection $conn) {}
 
     public function connection(): Connection { return $this->conn; }
 
     public function name(): string { return 'mysql'; }
+
+    public function readOnly(callable $callback, bool $explainsWrite = false): mixed
+    {
+        // MySQL can't make an open transaction read-only, so inside one the
+        // savepoint rollback is what undoes a write. It also refuses to EXPLAIN
+        // a write in a read-only transaction, so that relies on the rollback too.
+        return $this->inReadOnlyTransaction(
+            $callback,
+            $explainsWrite ? 'START TRANSACTION' : 'START TRANSACTION READ ONLY',
+        );
+    }
 
     public function quoteIdentifier(string $ident): string
     {

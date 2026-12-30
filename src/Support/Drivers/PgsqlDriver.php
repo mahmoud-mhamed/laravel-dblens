@@ -3,14 +3,22 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 
 class PgsqlDriver implements DriverInterface
 {
+    use RunsInReadOnlyTransaction;
+
     public function __construct(protected Connection $conn) {}
 
     public function connection(): Connection { return $this->conn; }
 
     public function name(): string { return 'pgsql'; }
+
+    public function readOnly(callable $callback, bool $explainsWrite = false): mixed
+    {
+        return $this->inReadOnlyTransaction($callback, 'BEGIN READ ONLY', 'SET TRANSACTION READ ONLY');
+    }
 
     public function quoteIdentifier(string $ident): string
     {

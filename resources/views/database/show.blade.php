@@ -32,6 +32,7 @@
             ['🧩', 'DB Objects',  'Views · procedures · triggers · events', route('dblens.objects.index', ['connection' => $connection]), 'emerald'],
             ['ℹ️',  'About',       'Package info, features, & version',     route('dblens.about'),                                        'slate'],
         ];
+        if (! config('dblens.sql_editor.enabled', true)) array_shift($quick);
     @endphp
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         @foreach ($quick as [$icon, $title, $desc, $url, $color])

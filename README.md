@@ -44,7 +44,8 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 ### SQL editor
 - ⚡ Run arbitrary SQL with timing + row-count display
 - 🧭 **EXPLAIN** button — driver-aware query plan (`EXPLAIN` / `EXPLAIN QUERY PLAN`) without executing the query
-- 🔒 Read-only by default; flip a config flag to enable writes
+- 🔒 Read-only by default; flip a config flag to enable writes. See [Read-only mode](#read-only-mode)
+- 🚪 `sql_editor.enabled = false` closes the editor (403) and hides its link
 - ✂️ Result-set truncation cap so a `SELECT *` on a huge table can't crash the page
 
 ### Database objects
@@ -107,7 +108,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - 🚫 Disabled in production by default (`enable_production = false`)
 - 🛂 Laravel **Gate** authorization (`viewDbLens`)
 - 🪣 Custom **file-based throttle** (doesn't depend on your cache driver)
-- 🔐 `read_only` flag that disables every mutation, regardless of route
+- 🔐 `read_only` flag that disables every mutation, regardless of route — see [Read-only mode](#read-only-mode)
 - ✅ Explicit confirmation flag required for destructive operations
 - 🎯 Allowlist of permitted DB connections (`config('dblens.connections.allowed')`)
 - 🔍 Identifier quoting on every dynamic name — no string concatenation of unsafe input
@@ -376,6 +377,28 @@ The package's default `viewDbLens` gate only allows access in the `local` enviro
 | Staging (shared) | `['web', 'auth']` *(default)* | bcrypt hash | `null` |
 | Production (gated) | `['web', 'auth']` *(default)* | bcrypt hash | `'viewDbLens'` w/ `is_admin` check |
 | Public internet | **do not run** | — | — |
+
+---
+
+## Read-only mode
+
+Set `DBLENS_READONLY=true` to refuse every write: rows, bulk actions, fake-data generation, schema changes, imports and the SQL editor. It wins over `sql_editor.allow_writes` and the `allow_*` flags.
+
+The SQL editor is also read-only whenever `sql_editor.allow_writes` is `false` (the default). It then accepts one statement at a time and checks it twice:
+
+1. **The text.** Only `SELECT`, `WITH`, `SHOW`, `DESCRIBE`, `EXPLAIN` and reporting `PRAGMA`s are accepted. Writes hidden behind them are refused: `WITH … DELETE`, `WITH d AS (DELETE … RETURNING *) SELECT …`, `SELECT … INTO OUTFILE`, `EXPLAIN ANALYZE DELETE …`, `PRAGMA user_version = 5`.
+2. **The database.** The statement runs so that the server itself blocks writes, such as a `SELECT` that calls a function which updates a table. Your app's connection is put back as it was afterwards, and a transaction it already had open stays open.
+
+| Driver | How the database enforces it |
+|---|---|
+| MySQL / MariaDB | `START TRANSACTION READ ONLY`, always rolled back |
+| PostgreSQL | `BEGIN READ ONLY`, always rolled back |
+| SQLite | `PRAGMA query_only` |
+| SQL Server | No read-only transactions, so a normal one that is always rolled back |
+
+An unquoted column named after a write keyword (`SELECT delete FROM t` in PostgreSQL) is refused too; quote it.
+
+Read-only mode doesn't stop functions that act outside the transaction, such as `pg_terminate_backend()` or `dblink`. For production, also point DbLens at a connection whose database user only has read privileges.
 
 ---
 

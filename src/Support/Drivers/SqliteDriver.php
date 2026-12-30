@@ -12,6 +12,20 @@ class SqliteDriver implements DriverInterface
 
     public function name(): string { return 'sqlite'; }
 
+    public function readOnly(callable $callback, bool $explainsWrite = false): mixed
+    {
+        // The PDO that Connection::select() is about to use.
+        $pdo = $this->conn->getReadPdo();
+        $previous = (int) $pdo->query('PRAGMA query_only')->fetchColumn();
+        $pdo->exec('PRAGMA query_only = 1');
+
+        try {
+            return $callback();
+        } finally {
+            $pdo->exec("PRAGMA query_only = {$previous}");
+        }
+    }
+
     public function quoteIdentifier(string $ident): string
     {
         return '"' . str_replace('"', '""', $ident) . '"';

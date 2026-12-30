@@ -10,6 +10,14 @@ interface DriverInterface
 
     public function name(): string;
 
+    /**
+     * Run $callback so that the database refuses (or, on SQL Server, undoes)
+     * any write it attempts, then restore the connection's previous state.
+     *
+     * @param bool $explainsWrite the callback only asks for the plan of a write
+     */
+    public function readOnly(callable $callback, bool $explainsWrite = false): mixed;
+
     public function quoteIdentifier(string $ident): string;
 
     /**

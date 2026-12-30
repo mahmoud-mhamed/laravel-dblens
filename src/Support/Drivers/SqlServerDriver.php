@@ -21,6 +21,18 @@ class SqlServerDriver implements DriverInterface
 
     public function name(): string { return 'sqlsrv'; }
 
+    public function readOnly(callable $callback, bool $explainsWrite = false): mixed
+    {
+        // SQL Server has no read-only transactions: roll back whatever ran.
+        $this->conn->beginTransaction();
+
+        try {
+            return $callback();
+        } finally {
+            $this->conn->rollBack();
+        }
+    }
+
     public function quoteIdentifier(string $ident): string
     {
         return '[' . str_replace([']', '['], [']]', '['], $ident) . ']';

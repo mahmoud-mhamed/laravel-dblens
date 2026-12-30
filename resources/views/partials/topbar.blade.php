@@ -24,10 +24,20 @@
                     <span class="text-slate-300 mx-1">|</span>
                     <span x-data="{ open: false }" class="relative inline-block">
                         <button @click="open = !open" type="button" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100">⬇ Export</button>
-                        <div x-show="open" @click.outside="open = false" x-cloak class="absolute right-0 mt-1 w-32 bg-white border border-slate-200 rounded shadow-lg z-10 text-left">
-                            <a href="{{ route('dblens.table.export', ['connection' => $connection, 'table' => $table, 'format' => 'sql']) }}" class="block px-3 py-1.5 hover:bg-slate-50">SQL</a>
-                            <a href="{{ route('dblens.table.export', ['connection' => $connection, 'table' => $table, 'format' => 'csv']) }}" class="block px-3 py-1.5 hover:bg-slate-50">CSV</a>
-                            <a href="{{ route('dblens.table.export', ['connection' => $connection, 'table' => $table, 'format' => 'json']) }}" class="block px-3 py-1.5 hover:bg-slate-50">JSON</a>
+                        <div x-show="open" @click.outside="open = false" x-cloak class="absolute right-0 mt-1 w-40 bg-white border border-slate-200 rounded shadow-lg z-10 text-left">
+                            @php
+                                $exports = ['Whole table' => []];
+                                // The browse page passes its filters on, so the file holds the rows it shows.
+                                if ($is_filtered ?? false) $exports = ['Filtered rows' => request()->only(['search', 'filters', 'col_filters'])] + $exports;
+                            @endphp
+                            @foreach ($exports as $label => $query)
+                                @if (count($exports) > 1)
+                                    <div class="px-3 pt-2 pb-0.5 text-[10px] uppercase tracking-wide text-slate-400">{{ $label }}</div>
+                                @endif
+                                @foreach (['sql', 'csv', 'json'] as $format)
+                                    <a href="{{ route('dblens.table.export', ['connection' => $connection, 'table' => $table, 'format' => $format] + $query) }}" class="block px-3 py-1.5 hover:bg-slate-50">{{ strtoupper($format) }}</a>
+                                @endforeach
+                            @endforeach
                         </div>
                     </span>
                 @endif

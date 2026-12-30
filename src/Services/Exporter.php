@@ -28,7 +28,8 @@ class Exporter
             default => 'application/sql',
         };
 
-        // Resolve filter SQL once so we can reuse during streaming
+        // Resolve filter SQL once so we can reuse during streaming. A filtered SQL
+        // dump has no DROP / CREATE: restoring it would lose the rows left out.
         [$whereSql, $bindings] = $this->resolveWhere($connection, $table, $options);
 
         return new StreamedResponse(function () use ($connection, $table, $format, $whereSql, $bindings) {
@@ -36,7 +37,7 @@ class Exporter
             match ($format) {
                 'csv' => $this->writeCsv($stream, $connection, $table, $whereSql, $bindings),
                 'json' => $this->writeJson($stream, $connection, $table, $whereSql, $bindings),
-                default => $this->withoutForeignKeys($stream, $connection, fn () => $this->writeSqlTable($stream, $connection, $table, true, true, $whereSql, $bindings)),
+                default => $this->withoutForeignKeys($stream, $connection, fn () => $this->writeSqlTable($stream, $connection, $table, $whereSql === '', true, $whereSql, $bindings)),
             };
             fclose($stream);
         }, 200, [
@@ -57,6 +58,29 @@ class Exporter
         $driver = $this->cm->driver($connection);
         $columns = $this->schema->columns($connection, $table);
         return $this->runner->buildWhere($driver, $columns, $filters, $search);
+    }
+
+    /**
+     * Write already-fetched rows to a file as CSV or JSON, one at a time.
+     *
+     * @param  iterable<int,array<string,mixed>>  $rows
+     */
+    public function writeRows($stream, iterable $rows, string $format): int
+    {
+        $count = 0;
+        if ($format === 'json') fwrite($stream, '[');
+        foreach ($rows as $row) {
+            if ($format === 'json') {
+                fwrite($stream, ($count ? ",\n  " : "\n  ") . json_encode($row, self::JSON_FLAGS));
+            } else {
+                if ($count === 0) fputcsv($stream, array_keys($row), escape: '');
+                fputcsv($stream, $row, escape: '');
+            }
+            $count++;
+        }
+        if ($format === 'json') fwrite($stream, "\n]\n");
+
+        return $count;
     }
 
     /**

@@ -4,6 +4,7 @@ namespace MahmoudMhamed\DbLens\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use MahmoudMhamed\DbLens\Http\Concerns\ReadsTableFilters;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\Exporter;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
@@ -11,6 +12,8 @@ use MahmoudMhamed\DbLens\Support\Access;
 
 class ExportController extends Controller
 {
+    use ReadsTableFilters;
+
     protected function assertEnabled(string $connection): void
     {
         abort_unless(Access::on($connection)->flag('allow_export'), 403, 'Export is disabled.');
@@ -26,7 +29,9 @@ class ExportController extends Controller
         if (! in_array($format, ['sql', 'csv', 'json'], true)) {
             abort(422, 'Unsupported format.');
         }
-        return $exporter->tableResponse($connection, $table, $format);
+        $filters = $this->tableFilters($request, $schema, $connection, $table);
+
+        return $exporter->tableResponse($connection, $table, $format, $this->isFiltered($filters) ? $filters : []);
     }
 
     public function database(string $connection, ConnectionManager $cm, Exporter $exporter)

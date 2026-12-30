@@ -4,6 +4,7 @@ namespace MahmoudMhamed\DbLens\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use MahmoudMhamed\DbLens\Http\Concerns\ReadsTableFilters;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\ModelCastResolver;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
@@ -13,37 +14,21 @@ use MahmoudMhamed\DbLens\Support\MaskedColumns;
 
 class TableController extends Controller
 {
+    use ReadsTableFilters;
+
     public function browse(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, QueryRunner $runner, ModelCastResolver $castResolver)
     {
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
-        $filters = (array) $request->query('filters', []);
-        $colFilters = (array) $request->query('col_filters', []);
-        if (! empty($colFilters)) {
-            $colTypes = [];
-            foreach ($schema->columns($connection, $table) as $col) {
-                $colTypes[$col['name']] = strtolower($col['type']);
-            }
-            foreach ($colFilters as $col => $val) {
-                if ($val === '' || $val === null) continue;
-                if (! isset($colTypes[$col])) continue;
-                $type = $colTypes[$col];
-                $isText = preg_match('/char|text|enum|json|uuid/', $type);
-                $op = $isText ? 'LIKE' : '=';
-                $value = $isText ? "%{$val}%" : $val;
-                $filters[] = ['column' => $col, 'op' => $op, 'value' => $value, 'enabled' => '1'];
-            }
-        }
+        $filters = $this->tableFilters($request, $schema, $connection, $table);
 
         $result = $runner->browse($connection, $table, [
             'page' => (int) $request->query('page', 1),
             'per_page' => (int) $request->query('per_page', config('dblens.browse.per_page', 30)),
             'order_by' => $request->query('order_by'),
             'order_dir' => $request->query('order_dir', 'ASC'),
-            'search' => (string) $request->query('search', ''),
-            'filters' => $filters,
-        ]);
+        ] + $filters);
 
         return view('dblens::table.browse', [
             'connection' => $connection,
@@ -61,7 +46,8 @@ class TableController extends Controller
             'sql' => $result['sql'],
             'search' => (string) $request->query('search', ''),
             'filters' => (array) $request->query('filters', []),
-            'col_filters' => $colFilters,
+            'col_filters' => (array) $request->query('col_filters', []),
+            'is_filtered' => $this->isFiltered($filters),
             'order_by' => $request->query('order_by'),
             'order_dir' => $request->query('order_dir', 'ASC'),
             'enum_casts' => $this->enumCastsForTable($castResolver, $table),

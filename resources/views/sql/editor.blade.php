@@ -37,7 +37,18 @@
                     {{ $result['affected'] }} affected
                 @endif
             </span>
-            <span>{{ $result['duration_ms'] }} ms</span>
+            <span class="flex items-center gap-3">
+                @if ($result['type'] === 'read' && $access->export() && session('dblens.sql_action') !== 'explain')
+                    <form method="POST" action="{{ route('dblens.sql.export', ['connection' => $connection]) }}" class="inline-flex items-center gap-2">
+                        @csrf
+                        <input type="hidden" name="sql" value="{{ $sql }}">
+                        <span>⬇ Export</span>
+                        <button name="format" value="csv" class="text-sky-600 hover:underline">CSV</button>
+                        <button name="format" value="json" class="text-sky-600 hover:underline">JSON</button>
+                    </form>
+                @endif
+                <span>{{ $result['duration_ms'] }} ms</span>
+            </span>
         </div>
         @if ($result['type'] === 'read' && ! empty($result['rows']))
             <div class="overflow-x-auto">

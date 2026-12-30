@@ -60,6 +60,7 @@ Route::get('/{connection}', [DatabaseController::class, 'show'])->name('database
 // SQL editor
 Route::get('/{connection}/sql', [SqlController::class, 'show'])->name('sql.show')->middleware($can('sql'));
 Route::post('/{connection}/sql', [SqlController::class, 'run'])->name('sql.run')->middleware($can('sql'));
+Route::post('/{connection}/sql/export', [SqlController::class, 'export'])->name('sql.export')->middleware($can('sql,export'));
 
 // Table level
 Route::get('/{connection}/t/{table}', [TableController::class, 'browse'])->name('table.browse');

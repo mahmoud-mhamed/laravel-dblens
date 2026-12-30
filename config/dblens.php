@@ -194,6 +194,8 @@ return [
         'enabled' => true,
         'allow_writes' => env('DBLENS_SQL_WRITES', false),
         'max_rows' => 1000,
+        // Rows in a CSV / JSON download of a query's result.
+        'export_max_rows' => 100000,
         'timeout_seconds' => 30,
     ],
 

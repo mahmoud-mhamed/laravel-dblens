@@ -5,6 +5,7 @@ namespace MahmoudMhamed\DbLens\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
+use MahmoudMhamed\DbLens\Services\Exporter;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Support\Access;
@@ -52,5 +53,38 @@ class SqlController extends Controller
             ->with('dblens.sql_result', $result)
             ->with('dblens.sql_error', $error)
             ->with('dblens.sql_action', $action);
+    }
+
+    /** Download the result of a read as CSV or JSON. */
+    public function export(string $connection, Request $request, ConnectionManager $cm, QueryRunner $runner, Exporter $exporter)
+    {
+        $this->assertEnabled($connection);
+        abort_unless(Access::on($connection)->flag('allow_export'), 403, 'Export is disabled.');
+        $cm->assertAllowed($connection);
+
+        $sql = (string) $request->input('sql', '');
+        $format = $request->input('format') === 'json' ? 'json' : 'csv';
+        // Written to a file first, so an error is shown in the editor rather than in the download.
+        $path = tempnam(sys_get_temp_dir(), 'dblens-sql-');
+        $stream = fopen($path, 'w');
+
+        try {
+            $count = $runner->exportRaw($connection, $sql, fn ($rows) => $exporter->writeRows($stream, $rows, $format));
+        } catch (\Throwable $e) {
+            fclose($stream);
+            @unlink($path);
+
+            return redirect()->route('dblens.sql.show', ['connection' => $connection])
+                ->with('dblens.sql', $sql)
+                ->with('dblens.sql_error', $e->getMessage());
+        }
+        fclose($stream);
+
+        // Say so in the name when the row limit may have cut the result short.
+        $cut = $count >= (int) config('dblens.sql_editor.export_max_rows', 100000) ? "-first-{$count}" : '';
+
+        return response()
+            ->download($path, "{$connection}-query-" . date('Ymd-His') . "{$cut}.{$format}", ['Cache-Control' => 'no-store'])
+            ->deleteFileAfterSend();
     }
 }

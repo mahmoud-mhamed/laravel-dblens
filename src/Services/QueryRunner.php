@@ -283,7 +283,7 @@ class QueryRunner
      * Run a user-supplied statement that must not write. The text is checked
      * first, then the database enforces the same rule while $run executes it.
      */
-    protected function readOnly(DriverInterface $driver, string $sql, callable $run): array
+    protected function readOnly(DriverInterface $driver, string $sql, callable $run): mixed
     {
         if (! ReadOnlyGuard::isRead($sql, $driver->name())) {
             throw new \RuntimeException('DbLens: write queries are disabled. Enable dblens.sql_editor.allow_writes to allow them.');
@@ -305,6 +305,33 @@ class QueryRunner
         }
 
         return $rows;
+    }
+
+    /**
+     * Read a statement's rows for an export: the same checks and limits as the
+     * editor, but up to `export_max_rows` rows, handed to $write one at a time.
+     *
+     * @param  callable(iterable<int,array<string,mixed>>):mixed  $write
+     */
+    public function exportRaw(string $connection, string $sql, callable $write): mixed
+    {
+        $this->assertNoHiddenTable($connection, $sql);
+        $driver = $this->cm->driver($connection);
+        $max = max(1, (int) config('dblens.sql_editor.export_max_rows', 100000));
+
+        $rows = function () use ($driver, $sql, $max) {
+            foreach ($driver->stream($sql) as $row) {
+                yield MaskedColumns::row($row);
+                if (--$max <= 0) break;
+            }
+        };
+
+        // Always read-only: running a write again to download its result would repeat it.
+        return $driver->withLimits(
+            fn () => $this->readOnly($driver, $sql, fn () => $write($rows())),
+            max(0, (int) config('dblens.sql_editor.timeout_seconds', 30)),
+            $max,
+        );
     }
 
     /**

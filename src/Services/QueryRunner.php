@@ -4,6 +4,7 @@ namespace MahmoudMhamed\DbLens\Services;
 
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Request;
+use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
@@ -177,7 +178,7 @@ class QueryRunner
         $timeoutMs = (int) config('dblens.global_search.statement_timeout_ms', 2000);
 
         $driver = $this->cm->driver($connection);
-        $allTables = $tables ?: array_map(fn ($t) => $t['name'], $driver->tables());
+        $allTables = $tables ?: array_map(fn ($t) => $t['name'], $this->schema()->tables($connection));
         if ($maxTables > 0 && count($allTables) > $maxTables) {
             $allTables = array_slice($allTables, 0, $maxTables);
         }
@@ -235,6 +236,7 @@ class QueryRunner
             // T-SQL has no EXPLAIN, so the statement after the word could run on its own.
             throw new \RuntimeException('EXPLAIN is not supported on SQL Server.');
         }
+        $this->assertNoHiddenTable($connection, $sql);
         $trimmed = ltrim($sql);
         if (! preg_match('/^(SELECT|WITH|UPDATE|DELETE|INSERT)\b/i', $trimmed)) {
             throw new \RuntimeException('EXPLAIN supports SELECT/WITH/UPDATE/DELETE/INSERT statements.');
@@ -246,7 +248,7 @@ class QueryRunner
             default  => 'EXPLAIN '.$stripped,
         };
         $start = microtime(true);
-        $rows = $this->writesAllowed()
+        $rows = Access::on($connection)->sqlWrites()
             ? $conn->select($explainSql)
             : $this->readOnly($driver, $explainSql, fn () => $conn->select($explainSql));
         $duration = (int) ((microtime(true) - $start) * 1000);
@@ -263,9 +265,18 @@ class QueryRunner
         ];
     }
 
-    protected function writesAllowed(): bool
+    /** Refuse a statement that names a hidden table anywhere, even in a string. */
+    protected function assertNoHiddenTable(string $connection, string $sql): void
     {
-        return (bool) config('dblens.sql_editor.allow_writes', false) && ! config('dblens.read_only', false);
+        $access = Access::on($connection);
+        if (! $access->hidesAny()) return;
+
+        $hidden = array_filter(array_column($this->schema()->allTables($connection), 'name'), $access->hides(...));
+        $names = implode('|', array_map(fn ($name) => preg_quote($name, '/'), $hidden));
+        // PostgreSQL's U&"…" can spell a name with escapes.
+        if (($names !== '' && preg_match("/(?<![\\w$])({$names})(?![\\w$])/iu", $sql)) || stripos($sql, 'U&"') !== false) {
+            throw new \RuntimeException('DbLens: this statement uses a table that is hidden from the dashboard.');
+        }
     }
 
     /**
@@ -303,7 +314,8 @@ class QueryRunner
     {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
-        $writesAllowed = $this->writesAllowed();
+        $this->assertNoHiddenTable($connection, $sql);
+        $writesAllowed = Access::on($connection)->sqlWrites();
         // With writes allowed this only picks how to run the statement.
         $isRead = ! $writesAllowed
             || (bool) preg_match('/^\s*(SELECT|SHOW|EXPLAIN|DESC|DESCRIBE|PRAGMA|WITH)\b/i', $sql);

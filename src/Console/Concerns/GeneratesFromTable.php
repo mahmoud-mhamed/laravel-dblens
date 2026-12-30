@@ -15,7 +15,7 @@ trait GeneratesFromTable
 
     protected function ensureTable(SchemaInspector $schema, string $connection, string $table): bool
     {
-        if (! $schema->tableExists($connection, $table)) {
+        if (! $schema->tableExists($connection, $table, includeHidden: true)) {
             $this->error("Table [{$table}] not found on connection [{$connection}].");
 
             return false;

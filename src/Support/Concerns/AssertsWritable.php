@@ -2,6 +2,7 @@
 
 namespace MahmoudMhamed\DbLens\Support\Concerns;
 
+use MahmoudMhamed\DbLens\Support\Access;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -18,9 +19,9 @@ use Symfony\Component\HttpKernel\Exception\HttpException;
  */
 trait AssertsWritable
 {
-    protected function assertWritable(): void
+    protected function assertWritable(?string $connection = null): void
     {
-        if (! config('dblens.read_only', false)) {
+        if (! Access::on($connection)->readOnly()) {
             return;
         }
         $message = 'DbLens is in read-only mode.';

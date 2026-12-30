@@ -27,7 +27,7 @@ class Importer
      */
     public function importSql(string $connection, string $path): array
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $conn = $this->cm->connection($connection);
 
         $maxBytes = (int) config('dblens.import.max_sql_bytes', 50 * 1024 * 1024);
@@ -84,7 +84,7 @@ class Importer
      */
     public function importCsv(string $connection, string $table, string $path, array $columnMap = [], bool $hasHeader = true, string $delimiter = ','): array
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         if (! $this->schema->tableExists($connection, $table)) {
             throw new RuntimeException("Table [{$table}] not found.");

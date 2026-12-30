@@ -2,6 +2,8 @@
 
 namespace MahmoudMhamed\DbLens\Services;
 
+use MahmoudMhamed\DbLens\Support\Access;
+
 class SchemaInspector
 {
     /** @var array<string,array{value:mixed,expires_at:int}> */
@@ -44,9 +46,30 @@ class SchemaInspector
         }
     }
 
+    /** The tables the dashboard shows, without the hidden ones. */
     public function tables(string $connection): array
     {
+        $access = Access::on($connection);
+
+        return array_values(array_filter($this->allTables($connection), fn ($t) => ! $access->hides($t['name'])));
+    }
+
+    /** Every table, hidden ones included. */
+    public function allTables(string $connection): array
+    {
         return $this->remember("tables:{$connection}", fn () => $this->cm->driver($connection)->tables());
+    }
+
+    /**
+     * Leave out foreign keys that lead to or come from a hidden table.
+     *
+     * @param  array<int,array<string,mixed>>  $foreignKeys
+     */
+    public function visibleForeignKeys(string $connection, array $foreignKeys): array
+    {
+        $access = Access::on($connection);
+
+        return array_values(array_filter($foreignKeys, fn ($fk) => ! $access->hides($fk['foreign_table'] ?? '') && ! $access->hides($fk['table'] ?? '')));
     }
 
     public function tableInfo(string $connection, string $table): array
@@ -79,9 +102,9 @@ class SchemaInspector
         return $this->remember("pk:{$connection}:{$table}", fn () => $this->cm->driver($connection)->primaryKey($table));
     }
 
-    public function tableExists(string $connection, string $table): bool
+    public function tableExists(string $connection, string $table, bool $includeHidden = false): bool
     {
-        foreach ($this->tables($connection) as $t) {
+        foreach ($includeHidden ? $this->allTables($connection) : $this->tables($connection) as $t) {
             if ($t['name'] === $table) return true;
         }
         return false;
@@ -89,15 +112,10 @@ class SchemaInspector
 
     /**
      * Map column-name => foreign-key array for a table (for quick FK lookups in views).
+     * Keys that lead to a hidden table are left out.
      */
     public function foreignKeyByColumn(string $connection, string $table): array
     {
-        return $this->remember("fkByCol:{$connection}:{$table}", function () use ($connection, $table) {
-            $out = [];
-            foreach ($this->foreignKeys($connection, $table) as $fk) {
-                $out[$fk['column']] = $fk;
-            }
-            return $out;
-        });
+        return array_column($this->visibleForeignKeys($connection, $this->foreignKeys($connection, $table)), null, 'column');
     }
 }

@@ -3,7 +3,7 @@
 @php
     $masked = array_map('strtolower', (array) config('dblens.masked_columns', []));
     $truncate = (int) config('dblens.browse.truncate_cell', 120);
-    $readOnly = (bool) config('dblens.read_only', false);
+    $readOnly = ! $access->edit();
     $hasPk = ! empty($primary_key);
     $columnNames = array_map(fn ($c) => $c['name'], $columns);
     $storageKey = 'dblens:' . $connection . ':' . $table . ':cols';
@@ -50,10 +50,10 @@
         <a href="{{ route('dblens.table.tree', ['connection' => $connection, 'table' => $table]) }}"
            class="px-2 py-1 rounded text-emerald-700 hover:bg-emerald-50 text-xs font-semibold" title="Hierarchical tree view">🌳 Tree</a>
     @endif
-    @unless ($readOnly ?? config('dblens.read_only'))
+    @unless ($readOnly)
         <a href="{{ route('dblens.row.create', ['connection' => $connection, 'table' => $table]) }}"
            class="px-2 py-1 rounded text-emerald-700 hover:bg-emerald-50 text-xs font-semibold">+ Insert</a>
-        @if (config('dblens.allow_generate', true))
+        @if ($access->generate())
             <form method="POST" action="{{ route('dblens.row.generate', ['connection' => $connection, 'table' => $table]) }}{{ $qs }}"
                   class="inline"
                   data-confirm-title="Generate fake rows"
@@ -69,7 +69,7 @@
                 <button type="submit" class="px-2 py-1 rounded text-violet-700 hover:bg-violet-50 text-xs font-semibold" title="Generate fake rows with Faker">🎲 Generate</button>
             </form>
         @endif
-        @if (config('dblens.allow_truncate', true))
+        @if ($access->truncate())
             @php
                 $truncateChoices = [
                     ['value' => 'none',           'label' => 'Plain truncate',     'desc' => 'Fails if another table references this one.'],
@@ -91,7 +91,7 @@
                 <button type="submit" class="px-2 py-1 rounded text-amber-700 hover:bg-amber-50 text-xs font-semibold" title="Remove ALL rows (keeps the table structure)">⌫ Truncate</button>
             </form>
         @endif
-        @if (config('dblens.allow_delete_all', true))
+        @if ($access->deleteAll())
             @php
                 $deleteAllChoices = [
                     ['value' => 'none',           'label' => 'Plain delete',       'desc' => 'Fails if other tables still reference these rows.'],

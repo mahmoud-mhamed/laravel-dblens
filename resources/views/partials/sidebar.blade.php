@@ -33,7 +33,7 @@
         @if (count($connections ?? []) > 1)
             <details class="mt-2">
                 <summary class="cursor-pointer px-2 py-1 text-slate-400">Connections</summary>
-                @foreach ($connections as $c)
+                @foreach (array_filter($connections, fn ($c) => \MahmoudMhamed\DbLens\Support\Access::on($c)->allows('view')) as $c)
                     <a href="{{ route('dblens.database.show', ['connection' => $c]) }}"
                        class="block px-3 py-1 rounded text-slate-300 hover:bg-slate-800 {{ $c === $connection ? 'text-sky-400' : '' }}">{{ $c }}</a>
                 @endforeach

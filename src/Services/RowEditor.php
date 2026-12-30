@@ -129,7 +129,7 @@ class RowEditor
 
     public function insert(string $connection, string $table, array $input): array
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         $columns = $this->schema->columns($connection, $table);
         $payload = $this->preparePayload($columns, $input);
@@ -167,7 +167,7 @@ class RowEditor
 
     public function update(string $connection, string $table, array $pkValues, array $input): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         if (empty($pkValues)) throw new RuntimeException('Cannot update: no primary key.');
         $driver = $this->cm->driver($connection);
         $columns = $this->schema->columns($connection, $table);
@@ -235,7 +235,7 @@ class RowEditor
      */
     public function delete(string $connection, string $table, array $pkValues, string $fkMode = 'none'): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         if (empty($pkValues)) throw new RuntimeException('Cannot delete: no primary key.');
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
@@ -308,7 +308,7 @@ class RowEditor
      */
     public function bulkDelete(string $connection, string $table, array $pkSets, string $fkMode = 'none'): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
         $deleted = 0;
@@ -359,7 +359,7 @@ class RowEditor
      */
     public function bulkSoftDelete(string $connection, string $table, array $pkSets, string $column = 'deleted_at'): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         $now = now()->format('Y-m-d H:i:s');
         $affected = 0;
@@ -394,7 +394,7 @@ class RowEditor
      */
     public function duplicate(string $connection, string $table, array $pkValues): array
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         [$where, $bindings] = PkClause::build($driver, $pkValues);
         $row = $driver->connection()->selectOne(
@@ -428,7 +428,7 @@ class RowEditor
      */
     public function bulkUpdate(string $connection, string $table, array $pkSets, string $column, mixed $value): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
         $affected = 0;
@@ -464,7 +464,7 @@ class RowEditor
      */
     public function generateFake(string $connection, string $table, int $count): int
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $count = max(1, min($count, 1000));
 
         if (! class_exists(\Faker\Factory::class)) {
@@ -476,7 +476,7 @@ class RowEditor
         $conn = $driver->connection();
         $columns = $this->schema->columns($connection, $table);
         $pk = $this->schema->primaryKey($connection, $table);
-        $fkByCol = $this->schema->foreignKeyByColumn($connection, $table);
+        $fkByCol = array_column($this->schema->foreignKeys($connection, $table), null, 'column');
 
         // Pre-fetch candidate values for each FK column once.
         $fkCandidates = [];

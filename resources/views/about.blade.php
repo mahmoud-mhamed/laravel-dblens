@@ -75,8 +75,8 @@
         </div>
         <div class="bg-white border border-slate-200 rounded p-4">
             <div class="text-[10px] uppercase text-slate-400">Mode</div>
-            <div class="font-bold mt-1 {{ config('dblens.read_only') ? 'text-amber-600' : 'text-emerald-600' }}">
-                {{ config('dblens.read_only') ? 'READ-ONLY' : 'READ / WRITE' }}
+            <div class="font-bold mt-1 {{ $access->readOnly() ? 'text-amber-600' : 'text-emerald-600' }}">
+                {{ $access->readOnly() ? 'READ-ONLY' : 'READ / WRITE' }}
             </div>
             <div class="text-xs text-slate-500">
                 SQL writes: {{ config('dblens.sql_editor.allow_writes') ? 'on' : 'off' }}
@@ -236,7 +236,7 @@
                 ? [$dangerWhenOn ? 'enabled' : 'on', $dangerWhenOn ? 'amber' : 'emerald']
                 : [$dangerWhenOn ? 'disabled' : 'off', 'slate'];
 
-            [$roVal, $roTone]       = $onOff(config('dblens.read_only'), true);
+            [$roVal, $roTone]       = $onOff($access->readOnly(), true);
             [$cdVal, $cdTone]       = $onOff(config('dblens.confirm_destructive', true));
             [$truncVal, $truncTone] = $onOff(config('dblens.allow_truncate'), true);
             [$delAllVal, $delAllTone] = $onOff(config('dblens.allow_delete_all'), true);

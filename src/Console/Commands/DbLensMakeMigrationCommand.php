@@ -21,7 +21,7 @@ class DbLensMakeMigrationCommand extends Command
         $connection = (string) ($this->option('connection') ?: ($cm->available()[0] ?? config('database.default')));
         $table = $this->argument('table');
 
-        if (! $schema->tableExists($connection, $table)) {
+        if (! $schema->tableExists($connection, $table, includeHidden: true)) {
             $this->error("Table [{$table}] not found on connection [{$connection}].");
             return self::FAILURE;
         }

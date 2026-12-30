@@ -8,6 +8,7 @@ use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\ModelCastResolver;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
 
 class TableController extends Controller
@@ -85,7 +86,7 @@ class TableController extends Controller
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
-        $fks = $schema->foreignKeys($connection, $table);
+        $fks = $schema->visibleForeignKeys($connection, $schema->foreignKeys($connection, $table));
         $selfFk = null;
         foreach ($fks as $fk) {
             if ($fk['foreign_table'] === $table) { $selfFk = $fk; break; }
@@ -150,10 +151,10 @@ class TableController extends Controller
             'table' => $table,
             'columns' => $schema->columns($connection, $table),
             'indexes' => $schema->indexes($connection, $table),
-            'foreign_keys' => $schema->foreignKeys($connection, $table),
-            'incoming_fks' => $schema->incomingForeignKeys($connection, $table),
+            'foreign_keys' => $schema->visibleForeignKeys($connection, $schema->foreignKeys($connection, $table)),
+            'incoming_fks' => $schema->visibleForeignKeys($connection, $schema->incomingForeignKeys($connection, $table)),
             'primary_key' => $schema->primaryKey($connection, $table),
-            'read_only' => (bool) config('dblens.read_only', false),
+            'read_only' => ! Access::on($connection)->schema(),
         ]);
     }
 
@@ -170,8 +171,8 @@ class TableController extends Controller
             'table' => $table,
             'info' => $schema->tableInfo($connection, $table),
             'columns' => $schema->columns($connection, $table),
-            'foreign_keys' => $schema->foreignKeys($connection, $table),
-            'incoming_fks' => $schema->incomingForeignKeys($connection, $table),
+            'foreign_keys' => $schema->visibleForeignKeys($connection, $schema->foreignKeys($connection, $table)),
+            'incoming_fks' => $schema->visibleForeignKeys($connection, $schema->incomingForeignKeys($connection, $table)),
             'indexes' => $schema->indexes($connection, $table),
             'primary_key' => $schema->primaryKey($connection, $table),
         ]);
@@ -182,7 +183,7 @@ class TableController extends Controller
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
-        if (config('dblens.read_only', false)) {
+        if (Access::on($connection)->readOnly()) {
             abort(403, 'DbLens is in read-only mode.');
         }
         if (config('dblens.confirm_destructive', true) && ! $request->boolean('confirm')) {

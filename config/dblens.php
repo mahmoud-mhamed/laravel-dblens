@@ -37,12 +37,14 @@ return [
     | destructive / heavy actions. Each can be toggled independently via env.
     |
     | allow_truncate   — TRUNCATE TABLE
+    | allow_delete_all — DELETE every row of a table
     | allow_drop_table — DROP TABLE
     | allow_export     — download SQL / CSV / JSON dumps
     | allow_import     — upload SQL / CSV files
     |
     */
     'allow_truncate' => env('DBLENS_ALLOW_TRUNCATE', false),
+    'allow_delete_all' => env('DBLENS_ALLOW_DELETE_ALL', false),
     'allow_drop_table' => env('DBLENS_ALLOW_DROP_TABLE', false),
     'allow_export' => env('DBLENS_ALLOW_EXPORT', true),
     'allow_import' => env('DBLENS_ALLOW_IMPORT', true),
@@ -96,6 +98,37 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | One ability per operation (optional)
+    |--------------------------------------------------------------------------
+    |
+    | Name a Gate ability to check it before that operation. It receives the
+    | connection name, so rights can differ between connections:
+    |
+    |   'abilities' => ['edit' => 'dblens-edit', …]
+    |   Gate::define('dblens-edit', fn ($user, $connection) => $user->is_admin);
+    |
+    | null allows the operation to everyone who passes the gate above. An
+    | ability that isn't defined anywhere denies it.
+    |
+    | view   — open the connection at all
+    | edit   — insert, change and delete rows, CSV import
+    | schema — tables, columns, indexes, keys, views, triggers, routines
+    | sql    — the SQL editor and the running / slow query pages
+    | export — download data
+    |
+    | SQL dump import and writing in the SQL editor need `edit` and `schema`.
+    |
+    */
+    'abilities' => [
+        'view' => null,
+        'edit' => null,
+        'schema' => null,
+        'sql' => null,
+        'export' => null,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Throttle
     |--------------------------------------------------------------------------
     */
@@ -113,11 +146,36 @@ return [
     | The list of Laravel DB connections DbLens is allowed to use. Leave
     | `allowed` empty to allow ALL connections defined in config/database.php
     |
+    | `settings` makes single connections stricter than the global settings. It
+    | takes read_only, hidden_tables, the allow_* flags and sql_editor.enabled /
+    | sql_editor.allow_writes. It can't loosen a global setting.
+    |
     */
     'connections' => [
         'allowed' => [],
         'default' => env('DBLENS_DEFAULT_CONNECTION', env('DB_CONNECTION', 'mysql')),
+        'settings' => [
+            // 'production' => [
+            //     'read_only' => true,
+            //     'allow_export' => false,
+            //     'hidden_tables' => ['personal_access_tokens'],
+            //     'sql_editor' => ['enabled' => false],
+            // ],
+        ],
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Hidden tables
+    |--------------------------------------------------------------------------
+    |
+    | Tables left out of the dashboard on every connection: lists, search, ER
+    | diagram, exports and links. `*` matches anything ('telescope_*'). The SQL
+    | editor refuses statements that name them. This keeps tables out of sight;
+    | use database privileges where someone must not be able to read them.
+    |
+    */
+    'hidden_tables' => [],
 
     /*
     |--------------------------------------------------------------------------

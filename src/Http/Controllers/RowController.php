@@ -9,6 +9,7 @@ use MahmoudMhamed\DbLens\Services\ModelCastResolver;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\RowEditor;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
 
@@ -32,7 +33,7 @@ class RowController extends Controller
 
         $columns = $schema->columns($connection, $table);
         $foreignKeys = $schema->foreignKeyByColumn($connection, $table);
-        $incoming = $schema->incomingForeignKeys($connection, $table);
+        $incoming = $schema->visibleForeignKeys($connection, $schema->incomingForeignKeys($connection, $table));
 
         $incomingCounts = [];
         $incomingPreviews = [];
@@ -90,13 +91,13 @@ class RowController extends Controller
             'incoming_counts' => $incomingCounts,
             'incoming_previews' => $incomingPreviews,
             'preview_limit' => $previewLimit,
-            'read_only' => (bool) config('dblens.read_only', false),
+            'read_only' => ! Access::on($connection)->edit(),
         ]);
     }
 
     public function create(string $connection, string $table, ConnectionManager $cm, SchemaInspector $schema, ModelCastResolver $casts)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -118,7 +119,7 @@ class RowController extends Controller
 
     public function store(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -140,7 +141,7 @@ class RowController extends Controller
 
     public function edit(string $connection, string $table, string $rowKey, ConnectionManager $cm, SchemaInspector $schema, QueryRunner $runner, ModelCastResolver $casts)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -184,7 +185,7 @@ class RowController extends Controller
 
     public function update(string $connection, string $table, string $rowKey, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -221,7 +222,7 @@ class RowController extends Controller
 
     public function destroy(string $connection, string $table, string $rowKey, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         if (config('dblens.confirm_destructive', true) && ! $request->boolean('confirm')) {
@@ -245,7 +246,7 @@ class RowController extends Controller
 
     public function duplicate(string $connection, string $table, string $rowKey, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -265,8 +266,8 @@ class RowController extends Controller
 
     public function generate(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
-        abort_unless(config('dblens.allow_generate', true), 403, 'Row generation is disabled.');
+        $this->assertWritable($connection);
+        abort_unless(Access::on($connection)->flag('allow_generate'), 403, 'Row generation is disabled.');
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -331,7 +332,7 @@ class RowController extends Controller
 
     public function bulkDestroy(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         if (config('dblens.confirm_destructive', true) && ! $request->boolean('confirm')) {
@@ -367,7 +368,7 @@ class RowController extends Controller
 
     public function bulkUpdate(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         if (config('dblens.confirm_destructive', true) && ! $request->boolean('confirm')) {
@@ -407,7 +408,7 @@ class RowController extends Controller
 
     public function updateCell(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, RowEditor $editor)
     {
-        if (config('dblens.read_only', false)) {
+        if (Access::on($connection)->readOnly()) {
             return response()->json(['message' => 'DbLens is in read-only mode.'], 403);
         }
         $cm->assertAllowed($connection);

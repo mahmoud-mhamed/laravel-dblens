@@ -7,17 +7,18 @@ use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\Access;
 
 class SqlController extends Controller
 {
-    protected function assertEnabled(): void
+    protected function assertEnabled(string $connection): void
     {
-        abort_unless(config('dblens.sql_editor.enabled', true), 403, 'The SQL editor is disabled.');
+        abort_unless(Access::on($connection)->flag('sql_editor.enabled'), 403, 'The SQL editor is disabled.');
     }
 
     public function show(string $connection, ConnectionManager $cm, SchemaInspector $schema)
     {
-        $this->assertEnabled();
+        $this->assertEnabled($connection);
         $cm->assertAllowed($connection);
         return view('dblens::sql.editor', [
             'connection' => $connection,
@@ -32,7 +33,7 @@ class SqlController extends Controller
 
     public function run(string $connection, Request $request, ConnectionManager $cm, QueryRunner $runner)
     {
-        $this->assertEnabled();
+        $this->assertEnabled($connection);
         $cm->assertAllowed($connection);
         $sql = (string) $request->input('sql', '');
         $action = $request->input('action', 'run');

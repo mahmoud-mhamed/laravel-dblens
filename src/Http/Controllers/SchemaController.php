@@ -14,6 +14,7 @@ use MahmoudMhamed\DbLens\Http\Requests\RenameTableRequest;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Services\TableEditor;
+use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 
 class SchemaController extends Controller
@@ -45,7 +46,7 @@ class SchemaController extends Controller
 
     public function addColumn(string $connection, string $table, AddColumnRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -59,7 +60,7 @@ class SchemaController extends Controller
 
     public function modifyColumn(string $connection, string $table, string $column, ModifyColumnRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         try {
@@ -71,7 +72,7 @@ class SchemaController extends Controller
 
     public function renameColumn(string $connection, string $table, string $column, RenameColumnRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $to = (string) $request->input('to');
@@ -83,7 +84,7 @@ class SchemaController extends Controller
 
     public function dropColumn(string $connection, string $table, string $column, Request $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $this->confirmed($request);
@@ -97,7 +98,7 @@ class SchemaController extends Controller
 
     public function addIndex(string $connection, string $table, AddIndexRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $name = (string) $request->input('name');
@@ -110,7 +111,7 @@ class SchemaController extends Controller
 
     public function dropIndex(string $connection, string $table, string $index, Request $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $this->confirmed($request);
@@ -124,7 +125,7 @@ class SchemaController extends Controller
 
     public function addForeignKey(string $connection, string $table, AddForeignKeyRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -152,8 +153,8 @@ class SchemaController extends Controller
 
     public function truncate(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
-        abort_unless(config('dblens.allow_truncate', true), 403, 'TRUNCATE is disabled.');
+        $this->assertWritable($connection);
+        abort_unless(Access::on($connection)->flag('allow_truncate'), 403, 'TRUNCATE is disabled.');
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $this->confirmed($request);
@@ -173,8 +174,8 @@ class SchemaController extends Controller
 
     public function deleteAllRows(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
-        abort_unless(config('dblens.allow_delete_all', true), 403, 'DELETE ALL is disabled.');
+        $this->assertWritable($connection);
+        abort_unless(Access::on($connection)->flag('allow_delete_all', false), 403, 'DELETE ALL is disabled.');
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $this->confirmed($request);
@@ -194,8 +195,8 @@ class SchemaController extends Controller
 
     public function dropTable(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
-        abort_unless(config('dblens.allow_drop_table', true), 403, 'DROP TABLE is disabled.');
+        $this->assertWritable($connection);
+        abort_unless(Access::on($connection)->flag('allow_drop_table'), 403, 'DROP TABLE is disabled.');
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $this->confirmed($request);
@@ -209,7 +210,7 @@ class SchemaController extends Controller
 
     public function renameTable(string $connection, string $table, RenameTableRequest $request, ConnectionManager $cm, SchemaInspector $schema, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
         $to = (string) $request->input('to');
@@ -223,7 +224,7 @@ class SchemaController extends Controller
 
     public function createTableForm(string $connection, ConnectionManager $cm, SchemaInspector $schema)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         return view('dblens::table.create', [
             'connection' => $connection,
@@ -235,7 +236,7 @@ class SchemaController extends Controller
 
     public function createTable(string $connection, CreateTableRequest $request, ConnectionManager $cm, TableEditor $editor)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         $name = (string) $request->input('name');
 

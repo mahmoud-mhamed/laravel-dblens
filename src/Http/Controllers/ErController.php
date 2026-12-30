@@ -17,7 +17,7 @@ class ErController extends Controller
 
         $tables = $schema->tables($connection);
         $columnsByTable = $driver->allColumns();
-        $allFks = $driver->allForeignKeys();
+        $allFks = $schema->visibleForeignKeys($connection, $driver->allForeignKeys());
 
         // Build referenced-column set per table so we can mark which columns
         // are "key" (PK or FK or referenced by another table) — these stay

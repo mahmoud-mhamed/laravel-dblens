@@ -6,8 +6,9 @@
 @endphp
 
 @section('content')
-@unless ($read_only)
+@if ($access->schema() || $access->truncate() || $access->deleteAll())
     <div class="bg-white rounded shadow-sm border border-slate-200 mb-4 p-3 flex flex-wrap gap-2">
+        @if ($access->schema())
         <details>
             <summary class="cursor-pointer text-sm px-3 py-1 bg-slate-100 rounded hover:bg-slate-200">Rename table</summary>
             <form method="POST" action="{{ route('dblens.table.rename', ['connection' => $connection, 'table' => $table]) }}" class="mt-2 flex gap-2">
@@ -16,8 +17,9 @@
                 <button class="px-3 py-1 bg-sky-600 text-white rounded text-xs">Rename</button>
             </form>
         </details>
+        @endif
 
-        @if (config('dblens.allow_truncate', true))
+        @if ($access->truncate())
             @php
                 $truncateChoices = [
                     ['value' => 'none',           'label' => 'Plain truncate',     'desc' => 'Fails if another table references this one.'],
@@ -39,7 +41,7 @@
             </form>
         @endif
 
-        @if (config('dblens.allow_delete_all', true))
+        @if ($access->deleteAll())
             @php
                 $deleteAllChoices = [
                     ['value' => 'none',           'label' => 'Plain delete',       'desc' => 'Fails if other tables still reference these rows.'],
@@ -61,7 +63,7 @@
             </form>
         @endif
 
-        @if (config('dblens.allow_drop_table', true))
+        @if ($access->dropTable())
             <form method="POST" action="{{ route('dblens.table.drop', ['connection' => $connection, 'table' => $table]) }}"
                   data-confirm-title="Drop table"
                   data-confirm="DROP TABLE [{{ $table }}] permanently. The table structure and all data will be lost. This cannot be undone."
@@ -74,7 +76,7 @@
             </form>
         @endif
     </div>
-@endunless
+@endif
 
 {{-- ─── Columns ───────────────────────────────────────────────── --}}
 <div class="bg-white rounded shadow-sm border border-slate-200 mb-4" x-data="{ q: '', matches(hay) { return this.q === '' || hay.toLowerCase().includes(this.q.toLowerCase()); } }">

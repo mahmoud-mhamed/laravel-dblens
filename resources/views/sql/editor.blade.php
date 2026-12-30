@@ -9,7 +9,7 @@
                   placeholder="SELECT * FROM users LIMIT 10;">{{ old('sql', $sql) }}</textarea>
         <div class="px-3 py-2 bg-slate-50 border-t flex items-center justify-between">
             <span class="text-xs text-slate-500">
-                {{ config('dblens.sql_editor.allow_writes') && ! config('dblens.read_only') ? '✏️ Writes ENABLED' : '🔒 Read-only' }}
+                {{ $access->sqlWrites() ? '✏️ Writes ENABLED' : '🔒 Read-only' }}
                 · max {{ config('dblens.sql_editor.max_rows', 1000) }} rows
             </span>
             <div class="flex gap-2">

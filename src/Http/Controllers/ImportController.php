@@ -7,6 +7,7 @@ use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\Importer;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 
 class ImportController extends Controller
@@ -17,15 +18,15 @@ class ImportController extends Controller
 
     protected bool $writableFailsWith403 = true;
 
-    protected function assertWritable(): void
+    protected function assertWritable(?string $connection = null): void
     {
-        $this->assertNotReadOnly();
-        abort_unless(config('dblens.allow_import', true), 403, 'Import is disabled.');
+        $this->assertNotReadOnly($connection);
+        abort_unless(Access::on($connection)->flag('allow_import'), 403, 'Import is disabled.');
     }
 
     public function form(ConnectionManager $cm, SchemaInspector $schema, string $connection, ?string $table = null)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         if ($table !== null) abort_unless($schema->tableExists($connection, $table), 404);
 
@@ -40,7 +41,7 @@ class ImportController extends Controller
 
     public function importSql(string $connection, Request $request, ConnectionManager $cm, Importer $importer)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         $file = $request->file('sql_file');
         if (! $file) return back()->with('dblens.error', 'No SQL file uploaded.');
@@ -67,7 +68,7 @@ class ImportController extends Controller
 
     public function importCsv(string $connection, string $table, Request $request, ConnectionManager $cm, SchemaInspector $schema, Importer $importer)
     {
-        $this->assertWritable();
+        $this->assertWritable($connection);
         $cm->assertAllowed($connection);
         abort_unless($schema->tableExists($connection, $table), 404);
 

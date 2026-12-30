@@ -32,7 +32,7 @@
             ['🧩', 'DB Objects',  'Views · procedures · triggers · events', route('dblens.objects.index', ['connection' => $connection]), 'emerald'],
             ['ℹ️',  'About',       'Package info, features, & version',     route('dblens.about'),                                        'slate'],
         ];
-        if (! config('dblens.sql_editor.enabled', true)) array_shift($quick);
+        if (! $access->sql()) array_shift($quick);
     @endphp
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         @foreach ($quick as [$icon, $title, $desc, $url, $color])
@@ -102,20 +102,20 @@
                         <span x-text="matchCount()"></span> / {{ count($tables) }} matched
                     </span>
                 </span>
-                @if (config('dblens.allow_export', true))
+                @if ($access->export())
                     <a href="{{ route('dblens.database.export', ['connection' => $connection]) }}"
                        class="px-3 py-1.5 bg-slate-700 text-white rounded text-sm hover:bg-slate-800">⬇ Export DB</a>
                     <button type="button" @click="open = true"
                             class="px-3 py-1.5 bg-slate-700 text-white rounded text-sm hover:bg-slate-800">⬇ Export Advanced</button>
                 @endif
-                @unless (config('dblens.read_only'))
-                    @if (config('dblens.allow_import', true))
+                    @if ($access->import() && $access->schema())
                         <a href="{{ route('dblens.database.import.form', ['connection' => $connection]) }}"
                            class="px-3 py-1.5 bg-slate-200 text-slate-700 rounded text-sm hover:bg-slate-300">⬆ Import</a>
                     @endif
+                @if ($access->schema())
                     <a href="{{ route('dblens.table.create.form', ['connection' => $connection]) }}"
                        class="px-3 py-1.5 bg-emerald-600 text-white rounded text-sm hover:bg-emerald-700">+ Create table</a>
-                @endunless
+                @endif
             </div>
         </div>
         <table class="w-full text-sm">
@@ -157,7 +157,7 @@
                             <a href="{{ route('dblens.table.structure', ['connection' => $connection, 'table' => $t['name']]) }}" class="text-slate-500 hover:text-sky-600">structure</a>
                             <span class="text-slate-300 mx-1">·</span>
                             <a href="{{ route('dblens.table.info', ['connection' => $connection, 'table' => $t['name']]) }}" class="text-slate-500 hover:text-sky-600">info</a>
-                            @if (! config('dblens.read_only') && config('dblens.allow_truncate', true))
+                            @if ($access->truncate())
                                 <span class="text-slate-300 mx-1">·</span>
                                 <form method="POST" action="{{ route('dblens.table.truncate', ['connection' => $connection, 'table' => $t['name']]) }}"
                                       class="inline"

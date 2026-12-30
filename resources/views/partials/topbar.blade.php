@@ -20,7 +20,7 @@
                    class="px-2 py-1 rounded {{ request()->routeIs('dblens.table.structure') ? 'bg-sky-100 text-sky-700' : 'text-slate-600 hover:bg-slate-100' }}">Structure</a>
                 <a href="{{ route('dblens.table.info', ['connection' => $connection, 'table' => $table]) }}"
                    class="px-2 py-1 rounded {{ request()->routeIs('dblens.table.info') ? 'bg-sky-100 text-sky-700' : 'text-slate-600 hover:bg-slate-100' }}">Info</a>
-                @if (config('dblens.allow_export', true))
+                @if ($access->export())
                     <span class="text-slate-300 mx-1">|</span>
                     <span x-data="{ open: false }" class="relative inline-block">
                         <button @click="open = !open" type="button" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100">⬇ Export</button>
@@ -31,7 +31,7 @@
                         </div>
                     </span>
                 @endif
-                @if (! config('dblens.read_only') && config('dblens.allow_import', true))
+                @if ($access->import())
                     <a href="{{ route('dblens.table.import.form', ['connection' => $connection, 'table' => $table]) }}"
                        class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100">⬆ Import</a>
                 @endif
@@ -42,7 +42,7 @@
     </div>
     <div class="text-xs text-slate-500 flex items-center gap-2">
         <div id="dblens-topbar-extra" class="flex items-center gap-2"></div>
-        @if (config('dblens.read_only'))
+        @if ($access->readOnly())
             <span class="px-2 py-1 bg-amber-100 text-amber-700 rounded">READ-ONLY</span>
         @endif
         @if (config('dblens.viewer.password'))

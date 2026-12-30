@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Support\Access;
 
 class DbObjectsController extends Controller
 {
@@ -21,16 +22,16 @@ class DbObjectsController extends Controller
             'tables' => $schema->tables($connection),
             'views' => $driver->views(),
             'routines' => $driver->routines(),
-            'triggers' => $driver->triggers(),
+            'triggers' => array_filter($driver->triggers(), fn ($t) => ! Access::on($connection)->hides($t['table'])),
             'events' => $driver->events(),
-            'read_only' => (bool) config('dblens.read_only', false),
+            'read_only' => ! Access::on($connection)->schema(),
         ]);
     }
 
     public function destroy(string $connection, string $kind, string $name, Request $request, ConnectionManager $cm)
     {
         $cm->assertAllowed($connection);
-        if (config('dblens.read_only', false)) abort(403, 'DbLens is in read-only mode.');
+        if (Access::on($connection)->readOnly()) abort(403, 'DbLens is in read-only mode.');
         if (config('dblens.confirm_destructive', true) && ! $request->boolean('confirm')) {
             abort(422, 'Confirmation required.');
         }

@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens;
 
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensActivityLogInstallCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensInstallCommand;
@@ -26,6 +27,7 @@ use MahmoudMhamed\DbLens\Services\Exporter;
 use MahmoudMhamed\DbLens\Services\Importer;
 use MahmoudMhamed\DbLens\Services\ModelCastResolver;
 use MahmoudMhamed\DbLens\Services\TableEditor;
+use MahmoudMhamed\DbLens\Support\Access;
 
 class DbLensServiceProvider extends ServiceProvider
 {
@@ -62,6 +64,7 @@ class DbLensServiceProvider extends ServiceProvider
         ], 'dblens-views');
 
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'dblens');
+        View::composer('dblens::*', fn ($view) => $view->with('access', Access::on($view->getData()['connection'] ?? null)));
 
         if (config('dblens.activity_log.enrich.performance_data', true)) {
             $this->app->make(ActivityContext::class)->startCollecting();

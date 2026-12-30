@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 /**
@@ -16,7 +17,7 @@ use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
  */
 class SqlServerDriver implements DriverInterface
 {
-    use StreamsRows;
+    use DumpsTables, StreamsRows;
 
     public function __construct(protected Connection $conn) {}
 
@@ -382,7 +383,7 @@ class SqlServerDriver implements DriverInterface
         $this->conn->statement($sql);
     }
 
-    public function createTableSql(string $table): ?string
+    public function tableSql(string $table): ?array
     {
         return null;
     }

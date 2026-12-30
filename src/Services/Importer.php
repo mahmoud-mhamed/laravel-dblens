@@ -19,11 +19,10 @@ class Importer
      * Execute an uploaded SQL dump file, one statement at a time, so its size
      * doesn't matter to memory. Strings and comments may contain `;`.
      *
-     * Note: on MySQL/MariaDB any DDL statement causes an implicit commit,
-     * so wrapping the whole dump in one transaction would not actually roll
-     * back DDL on failure. We run statements without an outer transaction
-     * and report how many succeeded — rolling back partial DDL is the
-     * user's responsibility, the same as `mysql < dump.sql`.
+     * A failed import is undone as a whole where that is possible. On MySQL and
+     * MariaDB a CREATE or DROP commits by itself, and SQLite can't turn foreign
+     * keys off inside a transaction. A file with those runs without one there,
+     * and the error says how many statements stay applied.
      *
      * @return array{statements:int,executed:int}
      */
@@ -39,7 +38,7 @@ class Importer
         }
 
         $escapes = in_array($conn->getDriverName(), ['mysql', 'mariadb'], true);
-        $useTransaction = ! $this->containsDdl($path, $escapes);
+        $useTransaction = $this->fitsInTransaction($path, $conn->getDriverName());
         $executed = 0;
 
         if ($useTransaction) $conn->beginTransaction();
@@ -61,13 +60,16 @@ class Importer
         return ['statements' => $executed, 'executed' => $executed];
     }
 
-    protected function containsDdl(string $path, bool $escapes): bool
+    protected function fitsInTransaction(string $path, string $driver): bool
     {
-        foreach ($this->statements($path, $escapes) as $sql) {
-            if (preg_match('/^(CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i', $sql)) return true;
+        $outside = $driver === 'pgsql'
+            ? '/^(BEGIN|START|COMMIT|END|ROLLBACK|ABORT|VACUUM|(CREATE|DROP|ALTER)\s+(DATABASE|TABLESPACE|SYSTEM))\b|^(CREATE|DROP|REINDEX)\b.*\bCONCURRENTLY\b/is'
+            : '/^(CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i';
+        foreach ($this->statements($path, in_array($driver, ['mysql', 'mariadb'], true)) as $sql) {
+            if (preg_match($outside, $sql)) return false;
         }
 
-        return false;
+        return true;
     }
 
     /**

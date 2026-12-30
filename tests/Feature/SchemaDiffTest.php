@@ -8,23 +8,21 @@ use MahmoudMhamed\DbLens\Services\SchemaSnapshot;
 use MahmoudMhamed\DbLens\Support\Schema\MigrationWriter;
 use MahmoudMhamed\DbLens\Support\Schema\SchemaDiff;
 
-/* `left` and `right` are two empty databases: SQLite files, or MySQL when DBLENS_TEST_DB_URL is set. */
+/* `left` and `right` are two empty databases: SQLite files, or on the server in DBLENS_TEST_DB_URL. */
 beforeEach(function () {
     Gate::define('viewDbLens', fn ($user = null) => true);
     $this->dir = sys_get_temp_dir() . '/dblens-diff-' . uniqid();
     mkdir("{$this->dir}/migrations", 0755, true);
-    $this->mysql = (bool) getenv('DBLENS_TEST_DB_URL');
+    $this->server = (bool) getenv('DBLENS_TEST_DB_URL');
+    $this->driver = $this->server ? useServer()->getDriverName() : 'sqlite';
+    $this->mysql = in_array($this->driver, ['mysql', 'mariadb'], true);
     foreach (['left', 'right'] as $side) {
-        if ($this->mysql) {
-            useServer()->unprepared("DROP DATABASE IF EXISTS dblens_{$side}; ");
-            useServer()->unprepared("CREATE DATABASE dblens_{$side}");
-            $config = ['database' => "dblens_{$side}", 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'] + useServer()->getConfig();
-            unset($config['url'], $config['name']);
-        } else {
-            touch("{$this->dir}/{$side}.sqlite");
-            $config = ['driver' => 'sqlite', 'database' => "{$this->dir}/{$side}.sqlite", 'prefix' => '', 'foreign_key_constraints' => true];
+        if ($this->server) {
+            emptyDatabase($side, "dblens_{$side}");
+            continue;
         }
-        config(["database.connections.{$side}" => $config]);
+        touch("{$this->dir}/{$side}.sqlite");
+        config(["database.connections.{$side}" => ['driver' => 'sqlite', 'database' => "{$this->dir}/{$side}.sqlite", 'prefix' => '', 'foreign_key_constraints' => true]]);
         DB::purge($side);
     }
     $this->take = fn (string $side) => app(SchemaSnapshot::class)->take($side);
@@ -74,7 +72,7 @@ beforeEach(function () {
 afterEach(function () {
     foreach (['left', 'right'] as $side) {
         DB::purge($side);
-        if ($this->mysql) DB::connection('server')->unprepared("DROP DATABASE IF EXISTS dblens_{$side}");
+        if ($this->server) dropDatabase("dblens_{$side}");
     }
     (new Illuminate\Filesystem\Filesystem())->deleteDirectory($this->dir);
 });
@@ -101,7 +99,7 @@ it('creates tables after the ones they reference, even in a circle', function ()
     ($this->migrate)($code, 'down', 'right');
     expect(($this->take)('right'))->toBe([]);
 
-    if (! $this->mysql) return; // SQLite can't add a key to a table that exists.
+    if (! $this->server) return; // SQLite can't add a key to a table that exists.
     Schema::connection('left')->table('z_parent', fn ($t) => $t->foreignId('child_id')->nullable()->constrained('a_child'));
     $code = $this->writer->forDiff(new SchemaDiff([], ($this->take)('left')));
     ($this->migrate)($code, 'up', 'right');
@@ -111,7 +109,7 @@ it('creates tables after the ones they reference, even in a circle', function ()
 });
 
 it('brings a changed table in line, and leaves removals to you', function () {
-    if (! $this->mysql && version_compare(app()->version(), '11', '<')) $this->markTestSkipped('Laravel 10 rebuilds a SQLite table to change a column, which alters the others too.');
+    if (! $this->server && version_compare(app()->version(), '11', '<')) $this->markTestSkipped('Laravel 10 rebuilds a SQLite table to change a column, which alters the others too.');
     ($this->base)('left');
     ($this->base)('right');
     Schema::connection('right')->table('orders', function ($t) {
@@ -162,7 +160,7 @@ it('finds what a database has beyond its migrations in a sandbox, without touchi
     Schema::connection('left')->create('escaped', fn ($t) => $t->id());
     DB::connection('left')->table('books')->insert(['title' => 'mine']);
     $config = config('database.connections');
-    $databases = fn () => $this->mysql ? DB::connection('server')->select("SHOW DATABASES LIKE 'dblens_scratch%'") : glob(sys_get_temp_dir() . '/dblens_scratch*');
+    $databases = fn () => $this->server ? databasesLike('dblens_scratch') : glob(sys_get_temp_dir() . '/dblens_scratch*');
 
     $this->artisan('dblens:diff', ['connection' => 'left', '--sandbox' => true, '--write' => true, '--path' => "{$this->dir}/out", '--fail' => true])
         ->expectsOutputToContain('column pages')->assertExitCode(1);
@@ -182,7 +180,7 @@ it('cleans up after migrations that fail', function () {
     app('migrator')->path("{$this->dir}/migrations");
 
     expect(fn () => app(MigrationSandbox::class)->structure('left'))->toThrow(Exception::class, 'broken migration');
-    expect($this->mysql ? DB::connection('server')->select("SHOW DATABASES LIKE 'dblens_scratch%'") : glob(sys_get_temp_dir() . '/dblens_scratch*'))->toBe([]);
+    expect($this->server ? databasesLike('dblens_scratch') : glob(sys_get_temp_dir() . '/dblens_scratch*'))->toBe([]);
     expect(DB::connection('left')->getDatabaseName())->toBe(config('database.connections.left.database'));
 });
 
@@ -228,8 +226,8 @@ it('changes the type of an auto-increment id both ways', function () {
 it('keeps the text of a default that is an expression', function () {
     Schema::connection('left')->create('plans', function ($t) {
         $t->id();
-        $t->dateTime('ends_at')->default(DB::raw($this->mysql ? '(now() + interval 1 day)' : "(datetime('now', '+1 day'))"));
-        $t->string('label')->default(DB::raw($this->mysql ? "(concat('a b', 'c'))" : "('a b' || 'c')"));
+        $t->dateTime('ends_at')->default(DB::raw(match (true) { $this->mysql => '(now() + interval 1 day)', $this->driver === 'pgsql' => "now() + '1 day'::interval", $this->driver === 'sqlsrv' => 'dateadd(day, 1, getdate())', default => "(datetime('now', '+1 day'))" }));
+        $t->string('label')->default(DB::raw(match (true) { $this->mysql => "(concat('a b', 'c'))", $this->driver === 'sqlsrv' => "concat('a b', 'c')", default => "('a b' || 'c')" }));
     });
     $left = ($this->take)('left');
     $code = $this->writer->forDiff(new SchemaDiff([], $left));

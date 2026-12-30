@@ -100,3 +100,36 @@ it('writes booleans, binary values and backslashes that read back the same', fun
         Schema::connection($on)->dropIfExists('dblens_x_files');
     }
 });
+
+it('keeps every digit of a float, and shows false as 0', function () {
+    $on = getenv('DBLENS_TEST_DB_URL') ? 'server' : 'sqlite';
+    if ($on === 'server') useServer();
+    Schema::connection($on)->dropIfExists('dblens_x_points');
+    Schema::connection($on)->create('dblens_x_points', function ($t) { $t->id(); $t->double('lat'); $t->boolean('seen')->nullable(); $t->string('name'); });
+    $db = DB::connection($on);
+    try {
+        $exact = '0.1234567890123456';
+        $db->statement("INSERT INTO dblens_x_points (lat, seen, name) VALUES ({$exact}, " . ($db->getDriverName() === 'pgsql' ? 'false' : '0') . ", 'a')");
+        $stored = $db->table('dblens_x_points')->value('lat');
+        $isExact = fn () => expect($db->table('dblens_x_points')->where('id', 1)->value('lat'))->toBe($stored);
+        $url = "/dblens/{$on}/t/dblens_x_points";
+
+        $this->getJson("{$url}/r/1/values")->assertJsonPath('values.lat', $exact)->assertJsonPath('values.seen', '0');
+        $this->get("{$url}/r/1/edit")->assertOk()->assertSee('value="' . $exact . '"', false)->assertSee('<option value="0" selected>', false);
+        foreach (['csv', 'json', 'sql'] as $format) expect($this->get("{$url}/export?format={$format}")->streamedContent())->toContain($exact);
+        expect($this->getJson("{$url}/r/1/snippet")->json('sql'))->toContain($exact);
+
+        $editor = app(MahmoudMhamed\DbLens\Services\RowEditor::class);
+        $journal = app(MahmoudMhamed\DbLens\Services\ChangeJournal::class);
+        $editor->update($on, 'dblens_x_points', ['id' => 1], ['lat' => '5']);
+        $journal->undo($on, $journal->recent($on)[0]['id']);
+        $isExact();
+        $editor->delete($on, 'dblens_x_points', ['id' => 1]);
+        $journal->undo($on, $journal->recent($on)[0]['id']);
+        $isExact();
+        $copy = $editor->duplicate($on, 'dblens_x_points', ['id' => 1]);
+        expect($db->table('dblens_x_points')->where('id', $copy['id'])->value('lat'))->toBe($stored);
+    } finally {
+        Schema::connection($on)->dropIfExists('dblens_x_points');
+    }
+});

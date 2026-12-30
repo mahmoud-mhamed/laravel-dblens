@@ -213,6 +213,7 @@ class ChangeJournal
     private function writable(string $connection, string $table, array $values): array
     {
         $driver = $this->cm->driver($connection);
+        $values = Row::exact($values);
         if ($driver->name() !== 'pgsql') return $values;
         foreach ($this->schema->columns($connection, $table) as $c) {
             if ($c['type'] === 'bytea' && isset($values[$c['name']])) $values[$c['name']] = new Expression(Literal::of($driver, $values[$c['name']], 'bytea'));
@@ -223,6 +224,8 @@ class ChangeJournal
 
     private function same(mixed $a, mixed $b): bool
     {
+        [$a, $b] = Row::exact([$a, $b]);
+
         return ($a === null) === ($b === null) && (string) $a === (string) $b;
     }
 

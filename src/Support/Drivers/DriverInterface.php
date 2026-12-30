@@ -113,9 +113,24 @@ interface DriverInterface
     public function createTable(string $name, array $columns): void;
 
     /**
-     * Return the DDL CREATE TABLE statement, or null if not supported.
+     * The table's structure as the statements of a SQL dump: `drop` and `create`
+     * go before its rows, `indexes` after them, and `keys` after all tables.
+     * Null when only its rows can be dumped.
+     *
+     * @return array{drop:array<int,string>,create:array<int,string>,indexes:array<int,string>,keys:array<int,string>}|null
      */
-    public function createTableSql(string $table): ?string;
+    public function tableSql(string $table): ?array;
+
+    /** @return array<int,string> statements that go after the rows, to go on counting from there */
+    public function sequenceSql(string $table): array;
+
+    /**
+     * Views that have to go before these tables can be dropped, and come back afterwards.
+     *
+     * @param  array<int,string>  $tables
+     * @return array{drop:array<int,string>,create:array<int,string>}
+     */
+    public function viewSql(array $tables): array;
 
     /**
      * Bulk: every column of every table in one query.

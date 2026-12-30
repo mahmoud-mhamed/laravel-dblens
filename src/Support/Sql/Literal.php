@@ -14,7 +14,9 @@ final class Literal
         $pgsql = $driver->name() === 'pgsql';
         if ($value === null) return 'NULL';
         if (is_bool($value)) return $pgsql ? ($value ? 'true' : 'false') : ($value ? '1' : '0');
-        if (is_int($value) || is_float($value)) return (string) $value;
+        if (is_int($value)) return (string) $value;
+        // PostgreSQL has NaN and Infinity as values, but not as numbers in SQL.
+        if (is_float($value)) return is_finite($value) ? Row::float($value) : "'" . Row::float($value) . "'";
         if (Row::isBinary($value) || ($pgsql && strtolower($type) === 'bytea')) {
             $hex = bin2hex($value);
 

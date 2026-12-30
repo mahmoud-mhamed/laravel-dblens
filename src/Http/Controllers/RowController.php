@@ -305,7 +305,7 @@ class RowController extends Controller
                 $binary[] = $column;
                 $value = '(binary)';
             }
-            $values[$column] = $value === null ? null : (is_bool($value) ? (string) (int) $value : (string) $value);
+            $values[$column] = $value === null ? null : (string) Row::shown($value);
         }
 
         return response()->json(['values' => (object) $values, 'binary' => $binary]);

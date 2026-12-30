@@ -180,7 +180,8 @@ final class MigrationWriter
         $base = preg_match('/^[a-z0-9_]+/', $type, $m) ? $m[0] : $type;
 
         if (isset($ints[$base]) && $c['auto']) {
-            $big = $ints[$base] === 'big' || ! $this->mysql;
+            // `integer` is SQLite's, which holds 64 bits.
+            $big = $ints[$base] === 'big' || $base === 'integer';
             // With a suffix this column is being changed, or has a place of its own.
             if ($suffix === '' && $big && $c['name'] === 'id' && ($unsigned || ! $this->mysql)) return "\$table->id();";
             $method = $unsigned || ! $this->mysql ? lcfirst(($big ? 'big' : $ints[$base]) . 'Increments') : null;

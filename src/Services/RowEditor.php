@@ -496,7 +496,7 @@ class RowEditor
             throw new RuntimeException('Row not found.');
         }
 
-        $data = Row::from($row);
+        $data = Row::exact(Row::from($row));
         $pk = $this->schema->primaryKey($connection, $table);
         foreach ($this->schema->columns($connection, $table) as $c) {
             $name = $c['name'];

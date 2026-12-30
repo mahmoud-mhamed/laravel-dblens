@@ -4,14 +4,16 @@ namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Generator;
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 use MahmoudMhamed\DbLens\Support\Row;
+use MahmoudMhamed\DbLens\Support\Schema\PgsqlTableSql;
 use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
 class PgsqlDriver implements DriverInterface
 {
-    use RunsInReadOnlyTransaction;
+    use DumpsTables, RunsInReadOnlyTransaction;
     use StreamsRows { stream as private streamRows; }
 
     public function __construct(protected Connection $conn) {}
@@ -136,7 +138,7 @@ class PgsqlDriver implements DriverInterface
                     NULL as key,
                     CASE WHEN is_generated = 'ALWAYS' THEN 'STORED GENERATED'
                          WHEN is_identity = 'YES' OR column_default LIKE 'nextval(%' THEN 'auto_increment' END as extra,
-                    col_description((table_schema||'.'||table_name)::regclass, ordinal_position) as comment
+                    col_description(format('%I.%I', table_schema, table_name)::regclass, ordinal_position) as comment
              FROM information_schema.columns
              WHERE table_schema = ? AND table_name = ?
              ORDER BY ordinal_position",
@@ -387,9 +389,19 @@ class PgsqlDriver implements DriverInterface
         return $out;
     }
 
-    public function createTableSql(string $table): ?string
+    public function tableSql(string $table): ?array
     {
-        return null; // pg_dump-style reconstruction is out of scope; export data only.
+        return (new PgsqlTableSql($this->conn, $this->schema()))->for($table);
+    }
+
+    public function sequenceSql(string $table): array
+    {
+        return (new PgsqlTableSql($this->conn, $this->schema()))->sequenceValues($table);
+    }
+
+    public function viewSql(array $tables): array
+    {
+        return (new PgsqlTableSql($this->conn, $this->schema()))->views($tables);
     }
 
     public function createTable(string $name, array $columns): void

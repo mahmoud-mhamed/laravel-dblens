@@ -3,7 +3,9 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use Generator;
+use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Row;
 use MahmoudMhamed\DbLens\Support\Sql\Literal;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -40,7 +42,7 @@ class Exporter
             match ($format) {
                 'csv' => $this->writeCsv($stream, $connection, $table, $whereSql, $bindings),
                 'json' => $this->writeJson($stream, $connection, $table, $whereSql, $bindings),
-                default => $this->withoutForeignKeys($stream, $connection, fn () => $this->writeSqlTable($stream, $connection, $table, $whereSql === '', true, $whereSql, $bindings)),
+                default => $this->writeSqlTables($stream, $connection, $whereSql === '' ? [$table] : [], [$table], $whereSql, $bindings),
             };
             fclose($stream);
         }, 200, [
@@ -74,7 +76,7 @@ class Exporter
         if ($format === 'json') fwrite($stream, '[');
         foreach ($rows as $row) {
             if ($format === 'json') {
-                fwrite($stream, ($count ? ",\n  " : "\n  ") . json_encode($row, self::JSON_FLAGS));
+                fwrite($stream, ($count ? ",\n  " : "\n  ") . $this->json($row));
             } else {
                 if ($count === 0) fputcsv($stream, array_keys($row), escape: '');
                 fputcsv($stream, array_map($this->csvValue(...), $row), escape: '');
@@ -199,23 +201,14 @@ class Exporter
 
     protected function writeSqlDump($stream, string $connection, array $structureTables, array $dataTables): void
     {
-        $structureSet = array_flip($structureTables);
-        $dataSet = array_flip($dataTables);
-        $order = array_values(array_unique(array_merge($structureTables, $dataTables)));
-        $tablesAll = array_map(fn ($t) => $t['name'], $this->schema->tables($connection));
-        $valid = array_intersect($order, $tablesAll);
+        $tables = array_column($this->schema->tables($connection), 'name');
+        $structure = array_values(array_intersect(array_unique($structureTables), $tables));
+        $data = array_values(array_intersect(array_unique($dataTables), $tables));
 
         fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n");
-        fwrite($stream, "-- Structure: " . count($structureSet) . " table(s) · Data: " . count($dataSet) . " table(s)\n\n");
+        fwrite($stream, "-- Structure: " . count($structure) . " table(s) · Data: " . count($data) . " table(s)\n\n");
 
-        $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $valid, $structureSet, $dataSet) {
-            foreach ($valid as $t) {
-                $withCreate = isset($structureSet[$t]);
-                $withData = isset($dataSet[$t]);
-                fwrite($stream, "\n-- ───────── {$t} ─────────\n");
-                $this->writeSqlTable($stream, $connection, $t, $withCreate, $withData);
-            }
-        });
+        $this->writeSqlTables($stream, $connection, $structure, $data);
     }
 
     protected function writeJsonDump($stream, string $connection, array $valid): void
@@ -228,7 +221,7 @@ class Exporter
             $firstRow = true;
             foreach ($this->rowGenerator($connection, $table) as $row) {
                 $sep = $firstRow ? "\n" : ",\n";
-                fwrite($stream, $sep . '    ' . json_encode($row, self::JSON_FLAGS));
+                fwrite($stream, $sep . '    ' . $this->json($row));
                 $firstRow = false;
             }
             fwrite($stream, ($firstRow ? '' : "\n  ") . ']');
@@ -263,12 +256,7 @@ class Exporter
         return new StreamedResponse(function () use ($connection, $tables) {
             $stream = fopen('php://output', 'w');
             fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n\n");
-            $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $tables) {
-                foreach ($tables as $t) {
-                    fwrite($stream, "\n-- ───────── {$t} ─────────\n");
-                    $this->writeSqlTable($stream, $connection, $t, true);
-                }
-            });
+            $this->writeSqlTables($stream, $connection, $tables, $tables);
             fclose($stream);
         }, 200, [
             'Content-Type' => 'application/sql',
@@ -278,10 +266,16 @@ class Exporter
         ]);
     }
 
-    /** PHP writes false as nothing, which reads back as empty. */
+    /** JSON has no NaN or Infinity, and json_encode() gives up on them. */
+    private function json(array $row): string
+    {
+        return json_encode(array_map(fn ($v) => is_float($v) && ! is_finite($v) ? Row::float($v) : $v, $row), self::JSON_FLAGS);
+    }
+
+    /** PHP writes false as nothing, and a float with 14 digits. */
     private function csvValue(mixed $value): mixed
     {
-        return is_bool($value) ? (int) $value : $value;
+        return is_bool($value) ? (int) $value : (is_float($value) ? Row::float($value) : $value);
     }
 
     protected function writeCsv($stream, string $connection, string $table, string $whereSql = '', array $bindings = []): void
@@ -304,7 +298,7 @@ class Exporter
         $first = true;
         foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings) as $row) {
             $prefix = $first ? "\n" : ",\n";
-            fwrite($stream, $prefix . '  ' . json_encode($row, self::JSON_FLAGS));
+            fwrite($stream, $prefix . '  ' . $this->json($row));
             $first = false;
         }
         fwrite($stream, "\n]\n");
@@ -334,27 +328,102 @@ class Exporter
         if ($restore) fwrite($stream, "{$restore};\n");
     }
 
-    protected function writeSqlTable($stream, string $connection, string $table, bool $withCreate, bool $withData = true, string $whereSql = '', array $bindings = []): void
+    /**
+     * Write tables as SQL. Whatever ties them together, such as foreign keys and
+     * views, goes around all of them, so that they can be restored in any order.
+     *
+     * @param  array<int,string>  $structure  tables to drop and create
+     * @param  array<int,string>  $data  tables whose rows to write
+     */
+    protected function writeSqlTables($stream, string $connection, array $structure, array $data, string $whereSql = '', array $bindings = []): void
     {
         $driver = $this->cm->driver($connection);
-        $qt = $driver->quoteIdentifier($table);
+        $tables = array_values(array_unique(array_merge($structure, $data)));
+        $views = $driver->viewSql($structure);
+        $triggers = $structure === [] ? [] : $this->triggers($driver);
+        $keys = [];
 
-        if ($withCreate) {
-            $ddl = $driver->createTableSql($table);
-            if ($ddl) {
-                fwrite($stream, "DROP TABLE IF EXISTS {$qt};\n");
-                fwrite($stream, rtrim($ddl, ";\n") . ";\n\n");
+        $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $driver, $tables, $structure, $data, $whereSql, $bindings, $views, $triggers, &$keys) {
+            $this->writeStatements($stream, $connection, $views['drop']);
+            foreach ($this->parentsFirst($driver, $tables) as $table) {
+                fwrite($stream, "\n-- ───────── {$table} ─────────\n");
+                $sql = in_array($table, $structure, true) ? $driver->tableSql($table) : null;
+                if ($sql) {
+                    $this->writeStatements($stream, $connection, $sql['drop']);
+                    foreach ($sql['create'] as $statement) fwrite($stream, rtrim($statement, ";\n") . ";\n");
+                    fwrite($stream, "\n");
+                    if (isset($triggers[$table])) fwrite($stream, '-- Triggers are left out: ' . implode(', ', $triggers[$table]) . "\n");
+                } elseif (in_array($table, $structure, true)) {
+                    fwrite($stream, "-- Its structure is left out.\n");
+                }
+                if (in_array($table, $data, true)) $this->writeSqlRows($stream, $connection, $table, $whereSql, $bindings);
+                if ($sql) {
+                    $this->writeStatements($stream, $connection, $sql['indexes']);
+                    array_push($keys, ...$sql['keys']);
+                }
             }
+            // A key between two of the tables belongs to both.
+            if ($keys !== [] || $views['create'] !== []) fwrite($stream, "\n");
+            $this->writeStatements($stream, $connection, array_unique($keys));
+            $this->writeStatements($stream, $connection, $views['create']);
+        });
+    }
+
+    /** Statements about other objects, without those that would name a hidden table. */
+    private function writeStatements($stream, string $connection, array $statements): void
+    {
+        foreach ($statements as $sql) {
+            if (! $this->schema->mentionsHidden($connection, $sql)) fwrite($stream, "{$sql};\n");
+        }
+    }
+
+    /** @return array<string,array<int,string>> table => names */
+    private function triggers(DriverInterface $driver): array
+    {
+        $names = [];
+        try {
+            foreach ($driver->triggers() as $trigger) $names[$trigger['table']][$trigger['name']] = $trigger['name'];
+        } catch (\Throwable) {
+            // Seeing them can take a right of its own.
         }
 
-        if (! $withData) {
-            return;
-        }
+        return $names;
+    }
 
+    /**
+     * Where foreign keys can't be turned off, a table has to come after those it references.
+     *
+     * @param  array<int,string>  $tables
+     * @return array<int,string>
+     */
+    private function parentsFirst(DriverInterface $driver, array $tables): array
+    {
+        if (! in_array($driver->name(), ['pgsql', 'sqlsrv'], true)) return $tables;
+        $parents = [];
+        foreach ($driver->allForeignKeys() as $fk) $parents[$fk['table']][] = $fk['foreign_table'];
+
+        $sorted = $seen = [];
+        $add = function (string $table) use (&$add, &$sorted, &$seen, $parents, $tables) {
+            if (isset($seen[$table]) || ! in_array($table, $tables, true)) return;
+            $seen[$table] = true;
+            foreach ($parents[$table] ?? [] as $parent) $add($parent);
+            $sorted[] = $table;
+        };
+        array_map($add, $tables);
+
+        return $sorted;
+    }
+
+    private function writeSqlRows($stream, string $connection, string $table, string $whereSql = '', array $bindings = []): void
+    {
+        $driver = $this->cm->driver($connection);
         $columns = $this->schema->writableColumns($connection, $table);
         $colNames = array_map(fn ($c) => $c['name'], $columns);
-        $quotedCols = implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), $colNames));
         $types = array_column($columns, 'type', 'name');
+        $identity = array_filter($columns, fn ($c) => str_contains((string) $c['extra'], 'auto_increment'));
+        $into = 'INSERT INTO ' . $driver->quoteIdentifier($table) . ' (' . implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), $colNames)) . ')'
+            // GENERATED ALWAYS AS IDENTITY takes no other values without this.
+            . ($driver->name() === 'pgsql' && $identity !== [] ? ' OVERRIDING SYSTEM VALUE' : '') . " VALUES\n  ";
 
         $hidden = config('dblens.mask_exports', true) ? array_filter($colNames, MaskedColumns::has(...)) : [];
         if ($hidden !== []) {
@@ -371,13 +440,15 @@ class Exporter
             }
             $batch[] = '(' . implode(', ', $vals) . ')';
             if (count($batch) >= $batchSize) {
-                fwrite($stream, "INSERT INTO {$qt} ({$quotedCols}) VALUES\n  " . implode(",\n  ", $batch) . ";\n");
+                fwrite($stream, $into . implode(",\n  ", $batch) . ";\n");
                 $batch = [];
             }
         }
         if (! empty($batch)) {
-            fwrite($stream, "INSERT INTO {$qt} ({$quotedCols}) VALUES\n  " . implode(",\n  ", $batch) . ";\n");
+            fwrite($stream, $into . implode(",\n  ", $batch) . ";\n");
         }
+        // Some of the rows say nothing about where the numbers are at.
+        if ($whereSql === '') foreach ($driver->sequenceSql($table) as $sql) fwrite($stream, "{$sql};\n");
         fwrite($stream, "\n");
     }
 

@@ -8,7 +8,7 @@ use MahmoudMhamed\DbLens\Support\Schema\SchemaDiff;
 
 /* Reading migrations, checked against what the same ones really build on a server. */
 beforeEach(function () {
-    $this->conn = useServer();
+    $this->conn = useServer('mysql|mariadb');
     $this->conn->unprepared('DROP DATABASE IF EXISTS dblens_read');
     $this->conn->unprepared('CREATE DATABASE dblens_read');
     $config = ['database' => 'dblens_read', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'] + $this->conn->getConfig();

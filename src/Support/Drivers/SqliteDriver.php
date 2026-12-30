@@ -3,11 +3,12 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 class SqliteDriver implements DriverInterface
 {
-    use StreamsRows;
+    use DumpsTables, StreamsRows;
 
     public function __construct(protected Connection $conn) {}
 
@@ -255,10 +256,15 @@ class SqliteDriver implements DriverInterface
         return $out;
     }
 
-    public function createTableSql(string $table): ?string
+    public function tableSql(string $table): ?array
     {
-        $r = $this->conn->selectOne("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [$table]);
-        return $r ? (string) $r->sql : null;
+        $create = $this->conn->scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [$table]);
+        // Those without SQL belong to a constraint, and come with the table.
+        $indexes = $this->conn->select("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND sql IS NOT NULL ORDER BY name", [$table]);
+
+        return $create
+            ? ['drop' => ['DROP TABLE IF EXISTS ' . $this->quoteIdentifier($table)], 'create' => [$create], 'indexes' => array_column($indexes, 'sql'), 'keys' => []]
+            : null;
     }
 
     public function createTable(string $name, array $columns): void

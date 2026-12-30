@@ -4,12 +4,13 @@ namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Generator;
 use Illuminate\Database\Connection;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 
 class MySqlDriver implements DriverInterface
 {
-    use RunsInReadOnlyTransaction;
+    use DumpsTables, RunsInReadOnlyTransaction;
     use StreamsRows { stream as private streamRows; }
 
     public function __construct(protected Connection $conn) {}
@@ -426,12 +427,14 @@ class MySqlDriver implements DriverInterface
         ], $rows);
     }
 
-    public function createTableSql(string $table): ?string
+    public function tableSql(string $table): ?array
     {
-        $r = $this->conn->selectOne('SHOW CREATE TABLE ' . $this->quoteIdentifier($table));
-        if (! $r) return null;
-        $arr = (array) $r;
-        return (string) ($arr['Create Table'] ?? array_values($arr)[1] ?? null);
+        $name = $this->quoteIdentifier($table);
+        $row = (array) $this->conn->selectOne("SHOW CREATE TABLE {$name}");
+
+        return isset($row['Create Table'])
+            ? ['drop' => ["DROP TABLE IF EXISTS {$name}"], 'create' => [$row['Create Table']], 'indexes' => [], 'keys' => []]
+            : null;
     }
 
     public function createTable(string $name, array $columns): void

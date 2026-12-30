@@ -37,6 +37,7 @@
         ];
         if ($access->allows('sql')) array_splice($quick, 4, 0, [['📈', 'Activity', 'Running and slowest queries', route('dblens.server.activity', ['connection' => $connection]), 'sky']]);
         if ($access->edit() && config('dblens.undo.enabled', true)) array_splice($quick, 4, 0, [['↩️', 'Recent changes', 'Undo an edit or a delete', route('dblens.changes.index', ['connection' => $connection]), 'violet']]);
+        if ($access->export() || $access->import()) array_splice($quick, -1, 0, [['📦', 'Transfers', 'Background exports and imports', route('dblens.transfers.index', ['connection' => $connection]), 'emerald']]);
         if (! $access->sql()) array_shift($quick);
     @endphp
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
@@ -276,6 +277,9 @@
                 <p class="text-xs text-slate-500" x-show="format === 'sql'"></p>
                 <div class="flex gap-2">
                     <button type="button" @click="open = false" class="px-4 py-2 text-sm text-slate-600 hover:text-slate-800">Cancel</button>
+                    <button type="submit" formaction="{{ route('dblens.transfers.export', ['connection' => $connection]) }}"
+                            :disabled="!canSubmit()"
+                            class="px-4 py-2 bg-slate-200 text-slate-700 rounded text-sm hover:bg-slate-300 disabled:opacity-50 disabled:cursor-not-allowed">Run in background</button>
                     <button type="submit"
                             :disabled="!canSubmit()"
                             class="px-4 py-2 bg-emerald-600 text-white rounded text-sm hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed">

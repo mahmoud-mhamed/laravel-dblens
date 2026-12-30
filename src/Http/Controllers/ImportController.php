@@ -3,10 +3,12 @@
 namespace MahmoudMhamed\DbLens\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\Importer;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Services\Transfers;
 use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 
@@ -22,6 +24,13 @@ class ImportController extends Controller
     {
         $this->assertNotReadOnly($connection);
         abort_unless(Access::on($connection)->flag('allow_import'), 403, 'Import is disabled.');
+    }
+
+    private function inBackground(string $connection, UploadedFile $file, array $params = [])
+    {
+        app(Transfers::class)->startImport($connection, $file, $params);
+
+        return redirect()->route('dblens.transfers.index', ['connection' => $connection])->with('dblens.success', 'Import started.');
     }
 
     public function form(ConnectionManager $cm, SchemaInspector $schema, string $connection, ?string $table = null)
@@ -47,6 +56,7 @@ class ImportController extends Controller
         if (! $file) return back()->with('dblens.error', 'No SQL file uploaded.');
 
         try {
+            if ($request->boolean('background')) return $this->inBackground($connection, $file);
             $stats = $importer->importSql($connection, $file->getRealPath());
         } catch (\Throwable $e) {
             return back()->with('dblens.error', $e->getMessage());
@@ -77,9 +87,12 @@ class ImportController extends Controller
 
         $hasHeader = $request->boolean('has_header', true);
         $delim = (string) $request->input('delimiter', ',');
-        if (mb_strlen($delim) !== 1) $delim = ',';
+        if (strlen($delim) !== 1) $delim = ',';
 
         try {
+            if ($request->boolean('background')) {
+                return $this->inBackground($connection, $file, ['table' => $table, 'has_header' => $hasHeader, 'delimiter' => $delim]);
+            }
             $stats = $importer->importCsv($connection, $table, $file->getRealPath(), [], $hasHeader, $delim);
         } catch (\Throwable $e) {
             return back()->with('dblens.error', $e->getMessage());

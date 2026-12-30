@@ -15,6 +15,7 @@ use MahmoudMhamed\DbLens\Http\Controllers\SchemaController;
 use MahmoudMhamed\DbLens\Http\Controllers\ServerController;
 use MahmoudMhamed\DbLens\Http\Controllers\SqlController;
 use MahmoudMhamed\DbLens\Http\Controllers\TableController;
+use MahmoudMhamed\DbLens\Http\Controllers\TransferController;
 use MahmoudMhamed\DbLens\Http\Middleware\CheckOperation;
 
 // Connection slug pattern — keep URLs safe against path traversal / odd chars.
@@ -44,6 +45,12 @@ Route::get('/{connection}/export', [ExportController::class, 'database'])->name(
 Route::post('/{connection}/export-custom', [ExportController::class, 'custom'])->name('database.export.custom')->middleware($can('export'));
 Route::get('/{connection}/import', [ImportController::class, 'form'])->name('database.import.form')->middleware($can('edit,schema'));
 Route::post('/{connection}/import', [ImportController::class, 'importSql'])->name('database.import')->middleware($can('edit,schema'));
+
+// Background exports and imports. Each user only reaches their own.
+Route::get('/{connection}/transfers', [TransferController::class, 'index'])->name('transfers.index');
+Route::post('/{connection}/transfers', [TransferController::class, 'export'])->name('transfers.export')->middleware($can('export'));
+Route::get('/{connection}/transfers/{id}/download', [TransferController::class, 'download'])->name('transfers.download')->middleware($can('export'));
+Route::delete('/{connection}/transfers/{id}', [TransferController::class, 'destroy'])->name('transfers.destroy');
 
 // ER diagram
 Route::get('/{connection}/er', [ErController::class, 'show'])->name('er.show');

@@ -2,6 +2,7 @@
 
 namespace MahmoudMhamed\DbLens\Services;
 
+use Generator;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use RuntimeException;
 use SplFileObject;
@@ -10,12 +11,13 @@ class Importer
 {
     use AssertsWritable;
 
+    protected int $chunkBytes = 1 << 20;
+
     public function __construct(protected ConnectionManager $cm, protected SchemaInspector $schema) {}
 
     /**
-     * Execute an uploaded SQL dump file. Statements are split on `;` at the
-     * end of a line; strings/comments are respected to avoid splitting
-     * inside them.
+     * Execute an uploaded SQL dump file, one statement at a time, so its size
+     * doesn't matter to memory. Strings and comments may contain `;`.
      *
      * Note: on MySQL/MariaDB any DDL statement causes an implicit commit,
      * so wrapping the whole dump in one transaction would not actually roll
@@ -25,7 +27,7 @@ class Importer
      *
      * @return array{statements:int,executed:int}
      */
-    public function importSql(string $connection, string $path): array
+    public function importSql(string $connection, string $path, ?callable $progress = null): array
     {
         $this->assertWritable($connection);
         $conn = $this->cm->connection($connection);
@@ -36,42 +38,35 @@ class Importer
             throw new RuntimeException("SQL file exceeds the {$mb} MB import limit (configure dblens.import.max_sql_bytes to change).");
         }
 
-        $statements = $this->splitStatements(
-            file_get_contents($path) ?: '',
-            in_array($conn->getDriverName(), ['mysql', 'mariadb'], true),
-        );
-        $count = count($statements);
+        $escapes = in_array($conn->getDriverName(), ['mysql', 'mariadb'], true);
+        $useTransaction = ! $this->containsDdl($path, $escapes);
         $executed = 0;
-
-        $hasDdl = $this->containsDdl($statements);
-        $useTransaction = ! $hasDdl;
 
         if ($useTransaction) $conn->beginTransaction();
         try {
-            foreach ($statements as $sql) {
-                if (trim($sql) === '') continue;
+            foreach ($this->statements($path, $escapes) as $offset => $sql) {
                 $conn->statement($sql);
                 $executed++;
+                if ($progress) $progress($offset);
             }
             if ($useTransaction) $conn->commit();
         } catch (\Throwable $e) {
             if ($useTransaction) {
                 try { $conn->rollBack(); } catch (\Throwable $ignore) {}
+                throw $e;
             }
-            throw $e;
+            throw new RuntimeException("Stopped after {$executed} statement(s), which stay applied: {$e->getMessage()}", 0, $e);
         }
 
-        return ['statements' => $count, 'executed' => $executed];
+        return ['statements' => $executed, 'executed' => $executed];
     }
 
-    /** @param array<int,string> $statements */
-    protected function containsDdl(array $statements): bool
+    protected function containsDdl(string $path, bool $escapes): bool
     {
-        foreach ($statements as $sql) {
-            if (preg_match('/^\s*(CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i', $sql)) {
-                return true;
-            }
+        foreach ($this->statements($path, $escapes) as $sql) {
+            if (preg_match('/^(CREATE|ALTER|DROP|TRUNCATE|RENAME)\b/i', $sql)) return true;
         }
+
         return false;
     }
 
@@ -82,7 +77,7 @@ class Importer
      * @param  array<string,string>  $columnMap  csv_header => table_column
      * @return array{inserted:int}
      */
-    public function importCsv(string $connection, string $table, string $path, array $columnMap = [], bool $hasHeader = true, string $delimiter = ','): array
+    public function importCsv(string $connection, string $table, string $path, array $columnMap = [], bool $hasHeader = true, string $delimiter = ',', ?callable $progress = null): array
     {
         $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
@@ -116,8 +111,8 @@ class Importer
                 }
             }
         } else {
-            // Without header and without map: take first N columns of the table
-            $targetColumns = array_combine(range(0, count($tableColumns) - 1), $tableColumns);
+            // Without a header: the file's N columns are the table's first N.
+            $targetColumns = array_slice($tableColumns, 0, count((array) $file->current()));
         }
 
         if (empty($targetColumns)) {
@@ -164,6 +159,7 @@ class Importer
                     $conn->insert($sqlPrefix . implode(',', $batch), $bindings);
                     $inserted += count($batch);
                     $batch = []; $bindings = [];
+                    if ($progress) $progress((int) $file->ftell());
                 }
             }
             if (! empty($batch)) {
@@ -180,59 +176,88 @@ class Importer
     }
 
     /**
-     * Split a SQL dump into statements, respecting strings and -- /* */
-    /* comments.
+     * Read a SQL file statement by statement, without its comments.
      *
-     * @param  bool  $escapes  whether a backslash escapes the next character
-     *                         inside quotes, as it does on MySQL only
-     * @return array<int,string>
+     * @param  bool  $mysql  a backslash escapes the next character inside quotes,
+     *                       and `#` starts a comment
+     * @return Generator<int,string>  byte offset after the statement => statement
      */
-    protected function splitStatements(string $sql, bool $escapes = true): array
+    protected function statements(string $path, bool $mysql): Generator
     {
-        $statements = [];
-        $buf = '';
-        $len = strlen($sql);
-        $inSingle = false; $inDouble = false; $inBacktick = false;
-        $inLineComment = false; $inBlockComment = false;
+        $file = fopen($path, 'rb');
+        $statement = '';
+        $data = '';
+        $base = 0;      // offset of $data in the file
+        $quote = null;  // the quote we are inside of
+        $stops = "'\"`;-/" . ($mysql ? '#' : '');
 
-        for ($i = 0; $i < $len; $i++) {
-            $ch = $sql[$i];
-            $next = $i + 1 < $len ? $sql[$i + 1] : '';
+        try {
+            // $need: how many characters the next step must be able to look at.
+            $fill = function (int &$i, int $need) use ($file, &$data, &$base) {
+                while (strlen($data) - $i < $need && ! feof($file)) {
+                    $base += $i;
+                    $data = substr($data, $i) . fread($file, $this->chunkBytes);
+                    $i = 0;
+                }
+                return strlen($data) - $i;
+            };
 
-            if ($inLineComment) {
-                if ($ch === "\n") $inLineComment = false;
-                continue;
-            }
-            if ($inBlockComment) {
-                if ($ch === '*' && $next === '/') { $inBlockComment = false; $i++; }
-                continue;
-            }
-            if (! $inSingle && ! $inDouble && ! $inBacktick) {
-                if ($ch === '-' && $next === '-') { $inLineComment = true; $i++; continue; }
-                if ($ch === '#') { $inLineComment = true; continue; }
-                if ($ch === '/' && $next === '*') { $inBlockComment = true; $i++; continue; }
-            }
+            for ($i = 0; $fill($i, 2) > 0;) {
+                if ($quote !== null) {
+                    $plain = strcspn($data, $quote . ($mysql && $quote !== '`' ? '\\' : ''), $i);
+                    $statement .= substr($data, $i, $plain);
+                    $i += $plain;
+                    if ($fill($i, 2) === 0) break;
+                    if ($plain > 0 && $i === 0) continue;
+                    $ch = $data[$i];
+                    if ($ch === '\\' && $mysql && $quote !== '`') {
+                        $statement .= substr($data, $i, 2);
+                        $i += 2;
+                    } elseif ($ch === $quote) {
+                        // A doubled quote closes and opens again, which comes to the same.
+                        $statement .= $ch;
+                        $i++;
+                        $quote = null;
+                    }
+                    continue;
+                }
 
-            if ($escapes && $ch === '\\' && ($inSingle || $inDouble)) {
-                $buf .= $ch . $next;
-                $i++;
-                continue;
-            }
+                $plain = strcspn($data, $stops, $i);
+                if ($plain > 0) {
+                    $statement .= substr($data, $i, $plain);
+                    $i += $plain;
+                    continue;
+                }
 
-            if (! $inDouble && ! $inBacktick && $ch === "'") $inSingle = ! $inSingle;
-            elseif (! $inSingle && ! $inBacktick && $ch === '"') $inDouble = ! $inDouble;
-            elseif (! $inSingle && ! $inDouble && $ch === '`') $inBacktick = ! $inBacktick;
-
-            if ($ch === ';' && ! $inSingle && ! $inDouble && ! $inBacktick) {
-                $stmt = trim($buf);
-                if ($stmt !== '') $statements[] = $stmt;
-                $buf = '';
-                continue;
+                $ch = $data[$i];
+                $two = substr($data, $i, 2);
+                if ($two === '--' || $ch === '#' || $two === '/*') {
+                    $end = $two === '/*' ? '*/' : "\n";
+                    $i += $two === '/*' ? 2 : 1;
+                    while (($at = strpos($data, $end, $i)) === false) {
+                        // Keep the last character: it may be the first half of `*/`.
+                        $i = max($i, strlen($data) - 1);
+                        $had = strlen($data) - $i;
+                        if ($fill($i, $had + 1) <= $had) {
+                            $at = strlen($data);
+                            break;
+                        }
+                    }
+                    $i = min(strlen($data), $at + strlen($end));
+                    $statement .= ' ';
+                } elseif ($ch === ';') {
+                    $i++;
+                    if (trim($statement) !== '') yield $base + $i => trim($statement);
+                    $statement = '';
+                } else {
+                    if ($ch !== '-' && $ch !== '/') $quote = $ch;
+                    $statement .= $ch;
+                    $i++;
+                }
             }
-            $buf .= $ch;
+            if (trim($statement) !== '') yield $base + $i => trim($statement);
+        } finally {
+            fclose($file);
         }
-        $tail = trim($buf);
-        if ($tail !== '') $statements[] = $tail;
-        return $statements;
     }
 }

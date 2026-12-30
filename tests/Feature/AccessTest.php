@@ -50,8 +50,8 @@ it('covers every route that writes or exports with an operation', function () {
         ->reject(fn ($r) => collect($r->gatherMiddleware())->contains(fn ($m) => is_string($m) && preg_match('/CheckOperation:(edit|schema|sql|export)/', $m)))
         ->map->getName()->values()->all();
 
-    // Saved diagram layouts are the only thing a viewer may store.
-    expect($open)->toBe(['dblens.er.view.save', 'dblens.er.view.delete']);
+    // A viewer may only store diagram layouts, and remove their own background files.
+    expect($open)->toBe(['dblens.transfers.destroy', 'dblens.er.view.save', 'dblens.er.view.delete']);
 });
 
 it('hides buttons for operations the user may not do', function () {

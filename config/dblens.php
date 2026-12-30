@@ -281,6 +281,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Background exports and imports
+    |--------------------------------------------------------------------------
+    | Run in a queued job and followed on their own page. null uses the app's
+    | default queue connection / queue. With the `sync` driver they run right
+    | after the page has loaded, inside the same PHP process.
+    |
+    | The files hold table data unencrypted, so storage.disk must be private.
+    | With several servers it must also be one they share.
+    |
+    | timeout — seconds; keep the queue's retry_after above it
+    */
+    'background' => [
+        'connection' => null,
+        'queue' => null,
+        'timeout' => 3600,
+        'keep_hours' => 24,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Undo
     |--------------------------------------------------------------------------
     | Keep what rows held before the dashboard edited or deleted them, so that

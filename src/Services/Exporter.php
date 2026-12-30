@@ -11,6 +11,8 @@ class Exporter
     /** Binary values would otherwise make json_encode() fail and drop the row. */
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
 
+    private ?\Closure $onRow = null;
+
     public function __construct(
         protected ConnectionManager $cm,
         protected SchemaInspector $schema,
@@ -105,26 +107,10 @@ class Exporter
     public function customResponse(string $connection, array $structureTables, array $dataTables): StreamedResponse
     {
         $filename = sprintf('%s-%s-%s.sql', $connection, $this->cm->databaseName($connection), date('Ymd-His'));
-        $structureSet = array_flip($structureTables);
-        $dataSet = array_flip($dataTables);
-        $order = array_values(array_unique(array_merge($structureTables, $dataTables)));
 
-        return new StreamedResponse(function () use ($connection, $order, $structureSet, $dataSet) {
+        return new StreamedResponse(function () use ($connection, $structureTables, $dataTables) {
             $stream = fopen('php://output', 'w');
-            $tablesAll = array_map(fn ($t) => $t['name'], $this->schema->tables($connection));
-            $valid = array_intersect($order, $tablesAll);
-
-            fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n");
-            fwrite($stream, "-- Structure: " . count($structureSet) . " table(s) · Data: " . count($dataSet) . " table(s)\n\n");
-
-            $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $valid, $structureSet, $dataSet) {
-                foreach ($valid as $t) {
-                    $withCreate = isset($structureSet[$t]);
-                    $withData = isset($dataSet[$t]);
-                    fwrite($stream, "\n-- ───────── {$t} ─────────\n");
-                    $this->writeSqlTable($stream, $connection, $t, $withCreate, $withData);
-                }
-            });
+            $this->writeSqlDump($stream, $connection, $structureTables, $dataTables);
             fclose($stream);
         }, 200, [
             'Content-Type' => 'application/sql',
@@ -146,23 +132,9 @@ class Exporter
 
         return new StreamedResponse(function () use ($connection, $valid) {
             $tmp = tempnam(sys_get_temp_dir(), 'dblens-csv-');
-            $parts = [];
-            $zip = new \ZipArchive();
-            $zip->open($tmp, \ZipArchive::OVERWRITE);
-
-            foreach ($valid as $table) {
-                $csvTmp = $parts[] = tempnam(sys_get_temp_dir(), 'dblens-csv-row-');
-                $fh = fopen($csvTmp, 'w');
-                $this->writeCsv($fh, $connection, $table);
-                fclose($fh);
-                $zip->addFile($csvTmp, $table . '.csv');
-            }
-            $zip->close();
-
+            $this->writeCsvZip($tmp, $connection, $valid);
             readfile($tmp);
             @unlink($tmp);
-            // Only this request's files: another export may be running.
-            foreach ($parts as $f) @unlink($f);
         }, 200, [
             'Content-Type' => 'application/zip',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
@@ -183,21 +155,7 @@ class Exporter
 
         return new StreamedResponse(function () use ($connection, $valid) {
             $stream = fopen('php://output', 'w');
-            fwrite($stream, "{\n");
-            $firstTable = true;
-            foreach ($valid as $table) {
-                $prefix = $firstTable ? '' : ",\n";
-                fwrite($stream, $prefix . '  ' . json_encode($table) . ": [");
-                $firstRow = true;
-                foreach ($this->rowGenerator($connection, $table) as $row) {
-                    $sep = $firstRow ? "\n" : ",\n";
-                    fwrite($stream, $sep . '    ' . json_encode($row, self::JSON_FLAGS));
-                    $firstRow = false;
-                }
-                fwrite($stream, ($firstRow ? '' : "\n  ") . ']');
-                $firstTable = false;
-            }
-            fwrite($stream, "\n}\n");
+            $this->writeJsonDump($stream, $connection, $valid);
             fclose($stream);
         }, 200, [
             'Content-Type' => 'application/json',
@@ -205,6 +163,95 @@ class Exporter
             'Cache-Control' => 'no-store',
             'X-Accel-Buffering' => 'no',
         ]);
+    }
+
+    /**
+     * Write a custom export to a file instead of a response.
+     *
+     * @param  ?callable(int):void  $progress  told how many rows are done
+     * @return int rows written
+     */
+    public function writeCustom(string $path, string $connection, array $structureTables, array $dataTables, string $format, ?callable $progress = null): int
+    {
+        $rows = 0;
+        $this->onRow = function () use (&$rows, $progress) {
+            if (++$rows % 200 === 0 && $progress) $progress($rows);
+        };
+        $valid = array_values(array_intersect($dataTables, array_column($this->schema->tables($connection), 'name')));
+
+        try {
+            if ($format === 'csv') {
+                $this->writeCsvZip($path, $connection, $valid);
+            } else {
+                $stream = fopen($path, 'wb');
+                $format === 'json'
+                    ? $this->writeJsonDump($stream, $connection, $valid)
+                    : $this->writeSqlDump($stream, $connection, $structureTables, $dataTables);
+                fclose($stream);
+            }
+        } finally {
+            $this->onRow = null;
+        }
+
+        return $rows;
+    }
+
+    protected function writeSqlDump($stream, string $connection, array $structureTables, array $dataTables): void
+    {
+        $structureSet = array_flip($structureTables);
+        $dataSet = array_flip($dataTables);
+        $order = array_values(array_unique(array_merge($structureTables, $dataTables)));
+        $tablesAll = array_map(fn ($t) => $t['name'], $this->schema->tables($connection));
+        $valid = array_intersect($order, $tablesAll);
+
+        fwrite($stream, "-- DbLens export\n-- Database: {$this->cm->databaseName($connection)}\n-- Generated: " . date('c') . "\n");
+        fwrite($stream, "-- Structure: " . count($structureSet) . " table(s) · Data: " . count($dataSet) . " table(s)\n\n");
+
+        $this->withoutForeignKeys($stream, $connection, function () use ($stream, $connection, $valid, $structureSet, $dataSet) {
+            foreach ($valid as $t) {
+                $withCreate = isset($structureSet[$t]);
+                $withData = isset($dataSet[$t]);
+                fwrite($stream, "\n-- ───────── {$t} ─────────\n");
+                $this->writeSqlTable($stream, $connection, $t, $withCreate, $withData);
+            }
+        });
+    }
+
+    protected function writeJsonDump($stream, string $connection, array $valid): void
+    {
+        fwrite($stream, "{\n");
+        $firstTable = true;
+        foreach ($valid as $table) {
+            $prefix = $firstTable ? '' : ",\n";
+            fwrite($stream, $prefix . '  ' . json_encode($table) . ": [");
+            $firstRow = true;
+            foreach ($this->rowGenerator($connection, $table) as $row) {
+                $sep = $firstRow ? "\n" : ",\n";
+                fwrite($stream, $sep . '    ' . json_encode($row, self::JSON_FLAGS));
+                $firstRow = false;
+            }
+            fwrite($stream, ($firstRow ? '' : "\n  ") . ']');
+            $firstTable = false;
+        }
+        fwrite($stream, "\n}\n");
+    }
+
+    /** A ZIP with one CSV file per table. */
+    protected function writeCsvZip(string $path, string $connection, array $valid): void
+    {
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        $parts = [];
+        foreach ($valid as $table) {
+            $parts[] = $part = tempnam(sys_get_temp_dir(), 'dblens-csv-row-');
+            $stream = fopen($part, 'w');
+            $this->writeCsv($stream, $connection, $table);
+            fclose($stream);
+            $zip->addFile($part, $table . '.csv');
+        }
+        $zip->close();
+        // Read by close(), so not before it. Only this request's: another export may be running.
+        foreach ($parts as $part) @unlink($part);
     }
 
     public function databaseResponse(string $connection): StreamedResponse
@@ -344,6 +391,7 @@ class Exporter
 
         foreach ($driver->stream('SELECT * FROM ' . $driver->quoteIdentifier($table) . $whereSql, $bindings) as $row) {
             yield $mask ? MaskedColumns::row($row) : $row;
+            if ($this->onRow) ($this->onRow)();
         }
     }
 }

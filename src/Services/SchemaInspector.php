@@ -60,6 +60,21 @@ class SchemaInspector
         return $this->remember("tables:{$connection}", fn () => $this->cm->driver($connection)->tables());
     }
 
+    /** Does this SQL name a hidden table anywhere, even in a string? */
+    public function mentionsHidden(string $connection, string $sql): bool
+    {
+        $access = Access::on($connection);
+        if (! $access->hidesAny()) return false;
+        // PostgreSQL's U&"…" can spell a name with escapes.
+        if (stripos($sql, 'U&"') !== false) return true;
+
+        $hidden = array_filter(array_column($this->allTables($connection), 'name'), $access->hides(...));
+        $names = implode('|', array_map(fn ($name) => preg_quote($name, '/'), $hidden));
+
+        // No `u` modifier: it would fail, and so find nothing, on invalid UTF-8.
+        return $names !== '' && preg_match("/(?<![\\w$])(?:{$names})(?![\\w$])/i", $sql) === 1;
+    }
+
     /**
      * Leave out foreign keys that lead to or come from a hidden table.
      *

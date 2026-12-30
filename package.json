@@ -8,7 +8,12 @@
         "build:js": "node -e \"const fs=require('fs'),v=require('alpinejs/package.json').version;fs.writeFileSync('resources/dist/alpine.min.js','/*! alpinejs v'+v+' | MIT License | Copyright Caleb Porzio and contributors | https://alpinejs.dev */\\n'+fs.readFileSync('node_modules/alpinejs/dist/cdn.min.js','utf8'))\""
     },
     "devDependencies": {
+        "@codemirror/lang-sql": "6.10.0",
+        "@codemirror/state": "6.7.6",
+        "@codemirror/view": "6.44.5",
         "alpinejs": "3.17.6",
+        "codemirror": "6.0.2",
+        "esbuild": "0.28.2",
         "tailwindcss": "3.4.19"
     }
 }

@@ -57,6 +57,7 @@
 <div x-data="dbLensConfirm()"
      @open-confirm.window="open($event.detail)"
      x-show="visible" x-cloak
+     :data-confirm-open="visible ? '' : null"
      class="fixed inset-0 bg-black/50 z-[100] flex items-center justify-center p-4"
      @keydown.escape.window="cancel()">
     <div @click.outside="cancel()" class="bg-white rounded-lg shadow-2xl w-full max-w-md">

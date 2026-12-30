@@ -11,6 +11,7 @@ use MahmoudMhamed\DbLens\Http\Controllers\ExportController;
 use MahmoudMhamed\DbLens\Http\Controllers\ImportController;
 use MahmoudMhamed\DbLens\Http\Controllers\RowController;
 use MahmoudMhamed\DbLens\Http\Controllers\SchemaController;
+use MahmoudMhamed\DbLens\Http\Controllers\ServerController;
 use MahmoudMhamed\DbLens\Http\Controllers\SqlController;
 use MahmoudMhamed\DbLens\Http\Controllers\TableController;
 use MahmoudMhamed\DbLens\Http\Middleware\CheckOperation;
@@ -53,6 +54,14 @@ Route::get('/{connection}/objects', [DbObjectsController::class, 'index'])->name
 Route::delete('/{connection}/objects/{kind}/{name}', [DbObjectsController::class, 'destroy'])
     ->where('kind', 'view|routine|trigger|event')
     ->name('objects.destroy')->middleware($can('schema'));
+
+// Reports on the connection
+Route::get('/{connection}/migrations', [ServerController::class, 'migrations'])->name('server.migrations');
+Route::get('/{connection}/index-check', [ServerController::class, 'indexes'])->name('server.indexes');
+Route::get('/{connection}/activity', [ServerController::class, 'activity'])->name('server.activity')->middleware($can('sql'));
+Route::post('/{connection}/activity/{id}/stop', [ServerController::class, 'stop'])
+    ->where('id', '[0-9]+')
+    ->name('server.stop')->middleware($can('sql'));
 
 // Database / connection level
 Route::get('/{connection}', [DatabaseController::class, 'show'])->name('database.show');

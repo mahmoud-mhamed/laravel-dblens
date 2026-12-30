@@ -50,6 +50,8 @@ return [
     'allow_import' => env('DBLENS_ALLOW_IMPORT', true),
     // Generate fake rows with Faker from the browse screen (requires fakerphp/faker).
     'allow_generate' => env('DBLENS_ALLOW_GENERATE', true),
+    // Stop a running query, or close its session, from the activity page.
+    'allow_kill' => env('DBLENS_ALLOW_KILL', true),
 
     /*
     |--------------------------------------------------------------------------

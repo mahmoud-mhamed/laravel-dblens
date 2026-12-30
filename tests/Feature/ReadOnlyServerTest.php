@@ -6,22 +6,10 @@ use Illuminate\Support\Facades\Schema;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
 
-/*
- * Read-only mode against a real MySQL / MariaDB / PostgreSQL server. Skipped
- * unless DBLENS_TEST_DB_URL points at a scratch database, e.g.
- *
- *   DBLENS_TEST_DB_URL=mysql://root@127.0.0.1:3306/dblens_test vendor/bin/pest
- */
+/* Read-only mode against a real MySQL / MariaDB / PostgreSQL server; see useServer(). */
 beforeEach(function () {
-    $url = getenv('DBLENS_TEST_DB_URL');
-    if (! $url) $this->markTestSkipped('DBLENS_TEST_DB_URL is not set.');
-
-    config([
-        'database.connections.server' => ['url' => $url, 'driver' => strstr($url, ':', true), 'prefix' => ''],
-        'dblens.read_only' => true,
-    ]);
-
-    $this->conn = DB::connection('server');
+    $this->conn = useServer();
+    config(['dblens.read_only' => true]);
     $this->pgsql = $this->conn->getDriverName() === 'pgsql';
 
     Schema::connection('server')->dropIfExists('dblens_ro_posts');

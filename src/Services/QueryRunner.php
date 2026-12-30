@@ -268,13 +268,7 @@ class QueryRunner
     /** Refuse a statement that names a hidden table anywhere, even in a string. */
     protected function assertNoHiddenTable(string $connection, string $sql): void
     {
-        $access = Access::on($connection);
-        if (! $access->hidesAny()) return;
-
-        $hidden = array_filter(array_column($this->schema()->allTables($connection), 'name'), $access->hides(...));
-        $names = implode('|', array_map(fn ($name) => preg_quote($name, '/'), $hidden));
-        // PostgreSQL's U&"…" can spell a name with escapes.
-        if (($names !== '' && preg_match("/(?<![\\w$])({$names})(?![\\w$])/iu", $sql)) || stripos($sql, 'U&"') !== false) {
+        if ($this->schema()->mentionsHidden($connection, $sql)) {
             throw new \RuntimeException('DbLens: this statement uses a table that is hidden from the dashboard.');
         }
     }

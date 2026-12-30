@@ -57,17 +57,12 @@ class AboutController extends Controller
         $table = (string) config('activitylog.table_name', 'activity_log');
 
         try {
-            $total = (int) (DB::connection($connection)->selectOne("SELECT COUNT(*) as c FROM {$table}")->c ?? 0);
-            $today = (int) (DB::connection($connection)->selectOne(
-                "SELECT COUNT(*) as c FROM {$table} WHERE created_at >= ?",
-                [now()->subDay()->format('Y-m-d H:i:s')]
-            )->c ?? 0);
-            $latest = DB::connection($connection)->selectOne("SELECT created_at FROM {$table} ORDER BY id DESC LIMIT 1");
+            $log = fn () => DB::connection($connection)->table($table);
             return [
                 'enabled' => true,
-                'total' => $total,
-                'last_24h' => $today,
-                'latest_at' => $latest->created_at ?? null,
+                'total' => $log()->count(),
+                'last_24h' => $log()->where('created_at', '>=', now()->subDay())->count(),
+                'latest_at' => $log()->orderByDesc('id')->value('created_at'),
                 'log_name' => (string) config('dblens.activity_log.log_name', 'dblens'),
             ];
         } catch (\Throwable $e) {

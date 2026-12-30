@@ -48,6 +48,7 @@ it('refuses a write behind WITH', function () {
 });
 
 it('has the database refuse a write the text check cannot see', function (string $sql) {
+    if (str_starts_with($sql, 'EXPLAIN ANALYZE') && str_contains($this->conn->scalar('SELECT VERSION()'), 'MariaDB')) $this->markTestSkipped('MariaDB spells it ANALYZE, which is refused.');
     $session = fn () => $this->conn->scalar($this->pgsql ? 'SELECT pg_backend_pid()' : 'SELECT CONNECTION_ID()');
     $before = $session();
     expect(fn () => app(QueryRunner::class)->runRaw('server', $sql))->toThrow(QueryException::class, $this->pgsql ? 'read-only transaction' : 'READ ONLY transaction');

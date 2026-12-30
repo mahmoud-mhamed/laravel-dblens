@@ -4,14 +4,19 @@ namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Generator;
 use Illuminate\Database\Connection;
-use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\CommonDriver;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 
 class MySqlDriver implements DriverInterface
 {
-    use DumpsTables, RunsInReadOnlyTransaction;
+    use CommonDriver, RunsInReadOnlyTransaction;
     use StreamsRows { stream as private streamRows; }
+
+    private const DEFAULTS = 'CURRENT_TIMESTAMP(\(\d*\))?|NOW\(\d*\)|NULL|TRUE|FALSE';
+
+    private ?string $version = null;
 
     public function __construct(protected Connection $conn) {}
 
@@ -127,15 +132,21 @@ class MySqlDriver implements DriverInterface
              ORDER BY ORDINAL_POSITION',
             [$this->db(), $table]
         );
-        return array_map(fn ($r) => [
-            'name' => (string) $r->name,
-            'type' => (string) $r->type,
-            'nullable' => strtoupper((string) $r->nullable) === 'YES',
-            'default' => $r->default,
-            'key' => $r->key ?: null,
-            'extra' => $r->extra ?: null,
-            'comment' => $r->comment ?: null,
-        ], $rows);
+        $isMaria = $this->isMariaDb();
+
+        return array_map(function ($r) use ($isMaria) {
+            $column = [
+                'name' => (string) $r->name,
+                'type' => (string) $r->type,
+                'nullable' => strtoupper((string) $r->nullable) === 'YES',
+                'default' => $r->default,
+                'key' => $r->key ?: null,
+                'extra' => $r->extra ?: null,
+                'comment' => $r->comment ?: null,
+            ];
+
+            return $isMaria ? ColumnDefault::read($column, 'mariadb') : $column;
+        }, $rows);
     }
 
     /**
@@ -147,13 +158,15 @@ class MySqlDriver implements DriverInterface
     public function structure(): array
     {
         $rows = fn (string $sql) => array_map(fn ($r) => (array) $r, $this->conn->select($sql, [$this->db()]));
+        $isMaria = $this->isMariaDb();
         $out = [];
         foreach ($rows("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME") as $t) {
             $out[$t['name']] = ['columns' => [], 'primary' => [], 'indexes' => [], 'foreign_keys' => []];
         }
         foreach ($rows('SELECT TABLE_NAME AS `table`, COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS `default`, EXTRA AS extra, COLUMN_COMMENT AS comment
                         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, ORDINAL_POSITION') as $c) {
-            if (isset($out[$c['table']])) $out[$c['table']]['columns'][] = ['nullable' => strtoupper($c['nullable']) === 'YES'] + $c;
+            $c['nullable'] = strtoupper($c['nullable']) === 'YES';
+            if (isset($out[$c['table']])) $out[$c['table']]['columns'][] = $isMaria ? ColumnDefault::read($c, 'mariadb') : $c;
         }
         // A NULL column name is an expression; a sub part covers only the start of the value.
         foreach ($rows("SELECT TABLE_NAME AS `table`, INDEX_NAME AS name, COLUMN_NAME AS `column`, NON_UNIQUE AS non_unique, INDEX_TYPE <> 'BTREE' OR SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL AS special
@@ -273,14 +286,15 @@ class MySqlDriver implements DriverInterface
         $type = (string) $def['type'];
         $sql = $type;
         $sql .= (! empty($def['nullable']) ? ' NULL' : ' NOT NULL');
-        if (array_key_exists('default', $def) && $def['default'] !== null && $def['default'] !== '') {
-            $d = $def['default'];
-            if (preg_match('/^(CURRENT_TIMESTAMP|NULL|TRUE|FALSE)$/i', $d) || is_numeric($d)) {
-                $sql .= ' DEFAULT ' . $d;
-            } else {
-                $sql .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-            }
+        $default = $this->defaultSql($def, self::DEFAULTS);
+        // Only the time may go without parentheses, and MySQL prints quotes inside escaped.
+        if ($default !== null && ($def['default_is'] ?? null) === 'expression' && ! preg_match('/^(current_timestamp|now)\b/i', $default)) {
+            $default = '(' . preg_replace('/\\\\(?=\')/', '', $default) . ')';
         }
+        if ($default !== null) $sql .= " DEFAULT {$default}";
+        // These would be lost otherwise: MODIFY describes the column anew.
+        if (preg_match('/on update current_timestamp(\(\d*\))?/i', $def['extra'] ?? '', $m)) $sql .= " {$m[0]}";
+        if (stripos($def['extra'] ?? '', 'auto_increment') !== false) $sql .= ' AUTO_INCREMENT';
         if (! empty($def['comment'])) {
             $sql .= ' COMMENT ' . $this->conn->getPdo()->quote($def['comment']);
         }
@@ -322,24 +336,27 @@ class MySqlDriver implements DriverInterface
             'type' => $def['type'],
             'nullable' => $def['nullable'],
             'default' => $def['default'],
+            'default_is' => ColumnDefault::isExpression($def) ? 'expression' : 'literal',
+            'extra' => $def['extra'],
             'comment' => $def['comment'],
         ]);
         $this->conn->statement("ALTER TABLE {$this->quoteIdentifier($table)} CHANGE COLUMN {$this->quoteIdentifier($from)} {$this->quoteIdentifier($to)} {$spec}");
     }
 
+    /** Does it print defaults as SQL? MariaDB does since 10.2.7. */
+    protected function isMariaDb(): bool
+    {
+        return str_contains($this->version(), 'MariaDB') && version_compare((string) strtok($this->version(), '-'), '10.2.7', '>=');
+    }
+
+    private function version(): string
+    {
+        return $this->version ??= (string) $this->conn->scalar('SELECT VERSION()');
+    }
+
     protected function supportsRenameColumn(): bool
     {
-        try {
-            $r = $this->conn->selectOne('SELECT VERSION() as v');
-            $v = (string) ($r->v ?? '');
-        } catch (\Throwable $e) {
-            return true; // assume modern server on any error
-        }
-        // MariaDB also supports RENAME COLUMN, since 10.5.2.
-        if (stripos($v, 'mariadb') !== false) {
-            return version_compare(preg_replace('/[^\d.].*$/', '', $v), '10.5.2', '>=');
-        }
-        return version_compare(preg_replace('/[^\d.].*$/', '', $v), '8.0.0', '>=');
+        return version_compare((string) strtok($this->version(), '-'), str_contains($this->version(), 'MariaDB') ? '10.5.2' : '8.0.0', '>=');
     }
 
     public function dropColumn(string $table, string $column): void
@@ -445,14 +462,7 @@ class MySqlDriver implements DriverInterface
             $line = $this->quoteIdentifier($c['name']) . ' ' . $c['type'];
             $line .= (! empty($c['nullable']) ? ' NULL' : ' NOT NULL');
             if (! empty($c['auto_increment'])) $line .= ' AUTO_INCREMENT';
-            if (array_key_exists('default', $c) && $c['default'] !== null && $c['default'] !== '') {
-                $d = $c['default'];
-                if (preg_match('/^(CURRENT_TIMESTAMP|NULL|TRUE|FALSE)$/i', $d) || is_numeric($d)) {
-                    $line .= ' DEFAULT ' . $d;
-                } else {
-                    $line .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-                }
-            }
+            if (($default = $this->defaultSql($c, self::DEFAULTS)) !== null) $line .= " DEFAULT {$default}";
             $cols[] = $line;
             if (! empty($c['primary'])) $pks[] = $this->quoteIdentifier($c['name']);
         }

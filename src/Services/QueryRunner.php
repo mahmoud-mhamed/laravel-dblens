@@ -71,7 +71,7 @@ class QueryRunner
         }
 
         $offset = ($page - 1) * $perPage;
-        $sql = "SELECT * FROM {$qt}{$whereSql}{$orderSql} LIMIT {$perPage} OFFSET {$offset}";
+        $sql = "SELECT * FROM {$qt}{$whereSql}{$orderSql}" . $driver->page($perPage, $offset, $orderSql !== '');
         $rows = $conn->select($sql, $bindings);
         $rows = array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $rows);
 
@@ -139,8 +139,7 @@ class QueryRunner
             if (!empty($searchable)) {
                 $parts = [];
                 foreach ($searchable as $col) {
-                    $qc = $driver->quoteIdentifier($col);
-                    $parts[] = $driver->castToText($qc) . ' LIKE ?';
+                    $parts[] = $this->contains($driver, $driver->quoteIdentifier($col));
                     $bindings[] = "%{$search}%";
                 }
                 $conds[] = '(' . implode(' OR ', $parts) . ')';
@@ -162,7 +161,7 @@ class QueryRunner
         $driver = $this->cm->driver($connection);
         $qt = $driver->quoteIdentifier($table);
         [$where, $bindings] = PkClause::build($driver, $pkValues);
-        $sql = "SELECT * FROM {$qt} WHERE {$where} LIMIT 1";
+        $sql = "SELECT * FROM {$qt} WHERE {$where}" . $driver->page(1);
         $row = $driver->connection()->selectOne($sql, $bindings);
         return $row ? MaskedColumns::row(Row::from($row)) : null;
     }
@@ -192,16 +191,19 @@ class QueryRunner
             $parts = [];
             $bindings = [];
             foreach ($textCols as $c) {
-                $parts[] = $driver->quoteIdentifier($c['name']) . ' LIKE ?';
+                $parts[] = $this->contains($driver, $driver->quoteIdentifier($c['name']), $c['type']);
                 $bindings[] = "%{$term}%";
             }
             $where = implode(' OR ', $parts);
-            $countSql = $this->applyStatementTimeout($driver, "SELECT COUNT(*) as c FROM {$qt} WHERE {$where}", $timeoutMs);
-            $sampleSql = $this->applyStatementTimeout($driver, "SELECT * FROM {$qt} WHERE {$where} LIMIT {$perTableLimit}", $timeoutMs);
+            $find = function () use ($driver, $qt, $where, $bindings, $perTableLimit) {
+                $count = (int) $driver->connection()->scalar("SELECT COUNT(*) as c FROM {$qt} WHERE {$where}", $bindings);
+
+                return [$count, $count === 0 ? [] : $driver->connection()->select("SELECT * FROM {$qt} WHERE {$where}" . $driver->page($perTableLimit), $bindings)];
+            };
             try {
-                $count = (int) ($driver->connection()->selectOne($countSql, $bindings)->c ?? 0);
+                // Whole seconds are all that every database can do.
+                [$count, $sample] = $timeoutMs > 0 ? $driver->withLimits($find, (int) ceil($timeoutMs / 1000), $perTableLimit) : $find();
                 if ($count > 0) {
-                    $sample = $driver->connection()->select($sampleSql, $bindings);
                     $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $sample)];
                 }
             } catch (\Throwable $e) {
@@ -213,17 +215,14 @@ class QueryRunner
     }
 
     /**
-     * Best-effort per-statement timeout. MySQL has a SELECT-only hint, so we
-     * can only patch SELECT … queries. Other drivers fall back to the raw
-     * SQL (server-side timeouts still apply if configured).
+     * A condition that finds a term in a column, ignoring case as far as the
+     * database does so by itself or can be asked to.
      */
-    protected function applyStatementTimeout($driver, string $sql, int $timeoutMs): string
+    private function contains(DriverInterface $driver, string $column, string $type = ''): string
     {
-        if ($timeoutMs <= 0) return $sql;
-        if ($driver->name() === 'mysql' && preg_match('/^\s*SELECT\s+/i', $sql)) {
-            return preg_replace('/^(\s*SELECT)\s+/i', '$1 /*+ MAX_EXECUTION_TIME(' . $timeoutMs . ') */ ', $sql, 1);
-        }
-        return $sql;
+        $isText = preg_match('/char|text/i', $type) === 1;
+
+        return ($isText ? $column : $driver->castToText($column)) . ($driver->name() === 'pgsql' ? ' ILIKE ?' : ' LIKE ?');
     }
 
     /**

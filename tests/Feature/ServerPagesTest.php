@@ -107,7 +107,7 @@ it('lists running and slow queries on a real server, and stops one', function (b
     $conn = useServer();
     $sleep = $conn->getDriverName() === 'pgsql' ? "SELECT pg_sleep(20), 'TOKEN-1' AS api_token" : "SELECT SLEEP(20), 'TOKEN-1' AS api_token";
     // A second process, so that something is running while this one looks.
-    $worker = proc_open([PHP_BINARY, '-r', '$u = parse_url($argv[1]); $p = new PDO($u["scheme"].":host=".$u["host"].";port=".$u["port"].";dbname=".ltrim($u["path"], "/"), $u["user"], $u["pass"] ?? ""); $s = microtime(true); try { $p->query($argv[2])->fetchAll(); } catch (PDOException $e) {} echo round(microtime(true) - $s);', getenv('DBLENS_TEST_DB_URL'), $sleep], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $worker = proc_open([PHP_BINARY, '-r', '$u = parse_url($argv[1]); $p = new PDO(str_replace("mariadb", "mysql", $u["scheme"]).":host=".$u["host"].";port=".$u["port"].";dbname=".ltrim($u["path"], "/"), $u["user"], $u["pass"] ?? ""); $s = microtime(true); try { $p->query($argv[2])->fetchAll(); } catch (PDOException $e) {} echo round(microtime(true) - $s);', getenv('DBLENS_TEST_DB_URL'), $sleep], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
     $monitor = app(ServerMonitor::class);
     $find = fn () => collect($monitor->running('server'))->first(fn ($r) => preg_match('/sleep\(\?\), \? AS api_token/i', (string) $r['query']) === 1);

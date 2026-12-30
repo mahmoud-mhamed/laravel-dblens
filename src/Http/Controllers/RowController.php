@@ -63,7 +63,7 @@ class RowController extends Controller
                     $pick = array_keys($pickNames);
                     $qcols = implode(',', array_map(fn ($c) => $driver->quoteIdentifier($c), $pick));
                     $previewRows = $driver->connection()->select(
-                        "SELECT {$qcols} FROM {$qt} WHERE {$qc} = ? LIMIT {$previewLimit}",
+                        "SELECT {$qcols} FROM {$qt} WHERE {$qc} = ?" . $driver->page($previewLimit),
                         [$foreignVal]
                     );
                     $incomingPreviews[$fk['name']] = [
@@ -126,7 +126,7 @@ class RowController extends Controller
         abort_unless($schema->tableExists($connection, $table), 404);
 
         try {
-            $pkValues = $editor->insert($connection, $table, (array) $request->input('row', []));
+            $pkValues = $editor->insert($connection, $table, (array) $request->input('row', []), emptyIsDefault: true);
         } catch (\Throwable $e) {
             return back()->withInput()->with('dblens.error', $e->getMessage());
         }
@@ -327,7 +327,7 @@ class RowController extends Controller
         $driver = $cm->driver($connection);
         [$where, $bindings] = \MahmoudMhamed\DbLens\Support\Sql\PkClause::build($driver, $pkValues);
         $row = $driver->connection()->selectOne(
-            'SELECT * FROM ' . $driver->quoteIdentifier($table) . ' WHERE ' . $where . ' LIMIT 1',
+            'SELECT * FROM ' . $driver->quoteIdentifier($table) . ' WHERE ' . $where . $driver->page(1),
             $bindings
         );
         if (! $row) {
@@ -508,15 +508,16 @@ class RowController extends Controller
         $sql = 'SELECT ' . implode(', ', $select) . " FROM {$qt}";
         $bindings = [];
         if ($search !== '') {
-            $sql .= ' WHERE ' . $driver->castToText($qFc) . ' LIKE ?';
+            $like = $driver->name() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $sql .= ' WHERE ' . $driver->castToText($qFc) . " {$like} ?";
             $bindings[] = "%{$search}%";
             if ($labelCol !== null && $labelCol !== $foreignCol) {
-                $sql .= " OR " . $driver->quoteIdentifier($labelCol) . ' LIKE ?';
+                $sql .= ' OR ' . $driver->castToText($driver->quoteIdentifier($labelCol)) . " {$like} ?";
                 $bindings[] = "%{$search}%";
             }
         }
         $limit = max(1, (int) config('dblens.browse.fk_options_limit', 100));
-        $sql .= " LIMIT {$limit}";
+        $sql .= $driver->page($limit, ordered: str_contains($sql, ' ORDER BY '));
 
         try {
             $rows = $driver->connection()->select($sql, $bindings);

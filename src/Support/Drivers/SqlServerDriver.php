@@ -3,8 +3,9 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
-use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\CommonDriver;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 
 /**
  * Microsoft SQL Server driver.
@@ -17,7 +18,9 @@ use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
  */
 class SqlServerDriver implements DriverInterface
 {
-    use DumpsTables, StreamsRows;
+    use CommonDriver, StreamsRows;
+
+    private const DEFAULTS = 'GETDATE\(\)|SYSDATETIME\(\)|CURRENT_TIMESTAMP|NEWID\(\)|NULL';
 
     public function __construct(protected Connection $conn) {}
 
@@ -131,9 +134,11 @@ class SqlServerDriver implements DriverInterface
     {
         $rows = $this->conn->select(
             "SELECT COLUMN_NAME AS name,
-                    DATA_TYPE +
-                        CASE WHEN CHARACTER_MAXIMUM_LENGTH IS NOT NULL THEN '(' + CAST(CHARACTER_MAXIMUM_LENGTH AS NVARCHAR(10)) + ')' ELSE '' END
-                        AS type,
+                    DATA_TYPE + CASE
+                        WHEN DATA_TYPE IN ('char', 'varchar', 'nchar', 'nvarchar', 'binary', 'varbinary') THEN '(' + CASE CHARACTER_MAXIMUM_LENGTH WHEN -1 THEN 'max' ELSE CAST(CHARACTER_MAXIMUM_LENGTH AS NVARCHAR(10)) END + ')'
+                        WHEN DATA_TYPE IN ('decimal', 'numeric') THEN '(' + CAST(NUMERIC_PRECISION AS NVARCHAR(10)) + ',' + CAST(NUMERIC_SCALE AS NVARCHAR(10)) + ')'
+                        WHEN DATA_TYPE IN ('datetime2', 'datetimeoffset', 'time') THEN '(' + CAST(DATETIME_PRECISION AS NVARCHAR(10)) + ')'
+                        ELSE '' END AS type,
                     IS_NULLABLE AS nullable,
                     COLUMN_DEFAULT AS [default],
                     NULL AS [key],
@@ -146,7 +151,7 @@ class SqlServerDriver implements DriverInterface
              ORDER BY ORDINAL_POSITION",
             [$this->schema(), $table]
         );
-        return array_map(fn ($r) => [
+        return array_map(fn ($r) => ColumnDefault::read([
             'name' => (string) $r->name,
             'type' => (string) $r->type,
             'nullable' => strtoupper((string) $r->nullable) === 'YES',
@@ -154,7 +159,7 @@ class SqlServerDriver implements DriverInterface
             'key' => $r->key ?: null,
             'extra' => $r->extra ?: null,
             'comment' => $r->comment ?: null,
-        ], $rows);
+        ], 'sqlsrv'), $rows);
     }
 
     public function indexes(string $table): array
@@ -280,14 +285,7 @@ class SqlServerDriver implements DriverInterface
     {
         $sql = (string) $def['type'];
         $sql .= (! empty($def['nullable']) ? ' NULL' : ' NOT NULL');
-        if (array_key_exists('default', $def) && $def['default'] !== null && $def['default'] !== '') {
-            $d = $def['default'];
-            if (preg_match('/^(GETDATE\(\)|SYSDATETIME\(\)|NULL)$/i', $d) || is_numeric($d)) {
-                $sql .= ' DEFAULT ' . $d;
-            } else {
-                $sql .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-            }
-        }
+        if (($default = $this->defaultSql($def, self::DEFAULTS)) !== null) $sql .= " DEFAULT {$default}";
         return $sql;
     }
 
@@ -298,7 +296,22 @@ class SqlServerDriver implements DriverInterface
 
     public function modifyColumn(string $table, string $column, array $def): void
     {
-        $this->conn->statement("ALTER TABLE {$this->qualified($table)} ALTER COLUMN {$this->quoteIdentifier($column)} {$this->columnSpec($def)}");
+        // A default is an object of its own, which the column can't change under.
+        $this->dropDefault($table, $column);
+        $type = $def['type'] . (empty($def['nullable']) ? ' NOT NULL' : ' NULL');
+        $this->conn->statement("ALTER TABLE {$this->qualified($table)} ALTER COLUMN {$this->quoteIdentifier($column)} {$type}");
+        $default = $this->defaultSql($def, self::DEFAULTS);
+        if ($default !== null) $this->conn->statement("ALTER TABLE {$this->qualified($table)} ADD DEFAULT {$default} FOR {$this->quoteIdentifier($column)}");
+    }
+
+    private function dropDefault(string $table, string $column): void
+    {
+        $name = $this->conn->scalar(
+            'SELECT d.name FROM sys.default_constraints d JOIN sys.columns c ON c.object_id = d.parent_object_id AND c.column_id = d.parent_column_id
+             WHERE d.parent_object_id = OBJECT_ID(?) AND c.name = ?',
+            [$this->qualified($table), $column]
+        );
+        if ($name !== null) $this->dropForeignKey($table, $name); // Any constraint goes the same way.
     }
 
     public function renameColumn(string $table, string $from, string $to): void
@@ -309,6 +322,7 @@ class SqlServerDriver implements DriverInterface
 
     public function dropColumn(string $table, string $column): void
     {
+        $this->dropDefault($table, $column);
         $this->conn->statement("ALTER TABLE {$this->qualified($table)} DROP COLUMN {$this->quoteIdentifier($column)}");
     }
 
@@ -361,18 +375,11 @@ class SqlServerDriver implements DriverInterface
         foreach ($columns as $c) {
             $type = $c['type'];
             if (! empty($c['auto_increment'])) {
-                $type = 'INT IDENTITY(1,1)';
+                $type = (stripos($type, 'bigint') !== false ? 'BIGINT' : 'INT') . ' IDENTITY(1,1)';
             }
             $line = $this->quoteIdentifier($c['name']) . ' ' . $type;
             $line .= (! empty($c['nullable']) ? ' NULL' : ' NOT NULL');
-            if (empty($c['auto_increment']) && array_key_exists('default', $c) && $c['default'] !== null && $c['default'] !== '') {
-                $d = $c['default'];
-                if (preg_match('/^(GETDATE\(\)|SYSDATETIME\(\)|NULL)$/i', $d) || is_numeric($d)) {
-                    $line .= ' DEFAULT ' . $d;
-                } else {
-                    $line .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-                }
-            }
+            if (empty($c['auto_increment']) && ($default = $this->defaultSql($c, self::DEFAULTS)) !== null) $line .= " DEFAULT {$default}";
             $cols[] = $line;
             if (! empty($c['primary'])) $pks[] = $this->quoteIdentifier($c['name']);
         }
@@ -381,6 +388,11 @@ class SqlServerDriver implements DriverInterface
         }
         $sql = "CREATE TABLE {$this->qualified($name)} (\n  " . implode(",\n  ", $cols) . "\n)";
         $this->conn->statement($sql);
+    }
+
+    public function page(int $limit, int $offset = 0, bool $ordered = false): string
+    {
+        return ($ordered ? '' : ' ORDER BY (SELECT NULL)') . " OFFSET {$offset} ROWS FETCH NEXT {$limit} ROWS ONLY";
     }
 
     public function tableSql(string $table): ?array

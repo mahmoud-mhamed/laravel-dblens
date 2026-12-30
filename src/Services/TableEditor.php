@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 use RuntimeException;
 
 class TableEditor
@@ -59,7 +60,16 @@ class TableEditor
     public function modifyColumn(string $connection, string $table, string $column, array $def): void
     {
         $this->assertWritable($connection);
-        $this->cm->driver($connection)->modifyColumn($table, $column, $def);
+        $current = array_column($this->schema()->columns($connection, $table), null, 'name')[$column] ?? null;
+        if ($current === null) throw new RuntimeException("Column [{$column}] not found on [{$table}].");
+        if (SchemaInspector::isGenerated($current)) throw new RuntimeException("[{$column}] is computed by the database. Change it with a migration, which can state its expression.");
+
+        // The form can't tell an expression from text that looks like one, nor '' from no default. Unchanged, they stay what they are.
+        if ((string) ($def['default'] ?? '') === (string) $current['default'] && $current['default'] !== null) {
+            $def['default'] = $current['default'];
+            $def['default_is'] = ColumnDefault::isExpression($current) ? 'expression' : 'literal';
+        }
+        $this->cm->driver($connection)->modifyColumn($table, $column, $def + ['extra' => $current['extra']]);
         $this->log('schema_column_modified', "Modified column {$column} on {$table}", $connection, $table, ['column' => $column, 'definition' => $def]);
     }
 

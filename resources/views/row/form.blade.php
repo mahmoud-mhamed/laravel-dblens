@@ -29,8 +29,11 @@
             @php
                 $name = $c['name'];
                 $type = strtolower($c['type']);
+                // An expression can't be typed in. Left empty, the database works it out.
+                $hasExpression = ! $isEdit && \MahmoudMhamed\DbLens\Support\Schema\ColumnDefault::isExpression($c);
                 $isBinary = \MahmoudMhamed\DbLens\Support\Row::isBinary($row[$name] ?? null);
-                $old = $isBinary ? null : old("row.{$name}", \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null) ?? ($isEdit ? null : $c['default']));
+                $old = $isBinary ? null : old("row.{$name}", \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null) ?? ($isEdit || $hasExpression ? null : $c['default']));
+                if (in_array(strtolower((string) $old), ['true', 'false'], true) && str_starts_with($type, 'bool')) $old = strtolower($old) === 'true' ? 1 : 0;
                 $isComputed = \MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c);
                 $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
                 $isPk = in_array($name, $primary_key, true);
@@ -56,6 +59,7 @@
                         @if ($fk) <span class="text-violet-600" title="FK">🔗</span> @endif
                     </div>
                     <div class="text-xs text-slate-400">{{ $c['type'] }} {{ $c['nullable'] ? '· nullable' : '' }}</div>
+                    @if ($hasExpression) <div class="text-xs text-slate-400">empty = <span class="mono break-all">{{ $c['default'] }}</span></div> @endif
                     @if ($c['comment']) <div class="text-xs text-slate-400 italic">{{ $c['comment'] }}</div> @endif
                 </label>
                 <div class="col-span-9">
@@ -104,7 +108,7 @@
                         <input type="{{ $isNumeric ? 'number' : 'text' }}"
                                @if ($isNumeric && preg_match('/decimal|float|double/i', $type)) step="any" @endif
                                name="row[{{ $name }}]" value="{{ $old }}" class="{{ $inputClass }}"
-                               @if ($c['nullable']) placeholder="empty = NULL" @endif>
+                               @if ($c['nullable'] && ! $hasExpression) placeholder="empty = NULL" @endif>
                     @endif
                 </div>
             </div>

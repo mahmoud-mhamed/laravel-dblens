@@ -62,6 +62,6 @@ return new class extends Migration
             $table->primary(['order_id', 'tag_id']);
         });
 
-        DB::table('customers')->insert(['name' => 'seeded', 'uuid' => 'x', 'points' => 1, 'level' => 1]);
+        DB::table('customers')->insert(['name' => 'seeded', 'uuid' => '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d', 'points' => 1, 'level' => 1]);
     }
 };

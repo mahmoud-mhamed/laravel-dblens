@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Hash;
 use MahmoudMhamed\DbLens\Support\ColumnFaker;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use MahmoudMhamed\DbLens\Support\Row;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
 use RuntimeException;
 
@@ -146,7 +147,7 @@ class RowEditor
             $driver = $this->cm->driver($connection);
             [$where, $bindings] = PkClause::build($driver, $pkValues);
             $sql = 'SELECT * FROM ' . $driver->quoteIdentifier($table)
-                . ' WHERE ' . $where . ' LIMIT 1';
+                . ' WHERE ' . $where . $driver->page(1);
             $row = $driver->connection()->selectOne($sql, $bindings);
             return $row ? Row::from($row) : null;
         } catch (\Throwable $e) {
@@ -154,11 +155,17 @@ class RowEditor
         }
     }
 
-    public function insert(string $connection, string $table, array $input): array
+    /** @param  bool  $emptyIsDefault  leave a column out that is empty, when its default is an expression */
+    public function insert(string $connection, string $table, array $input, bool $emptyIsDefault = false): array
     {
         $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
         $columns = $this->schema->writableColumns($connection, $table);
+        if ($emptyIsDefault) {
+            foreach ($columns as $c) {
+                if (($input[$c['name']] ?? '') === '' && ColumnDefault::isExpression($c)) unset($input[$c['name']]);
+            }
+        }
         $payload = $this->preparePayload($columns, $input);
         if (empty($payload)) {
             throw new RuntimeException('No values provided.');
@@ -489,7 +496,7 @@ class RowEditor
         $driver = $this->cm->driver($connection);
         [$where, $bindings] = PkClause::build($driver, $pkValues);
         $row = $driver->connection()->selectOne(
-            'SELECT * FROM ' . $driver->quoteIdentifier($table) . ' WHERE ' . $where . ' LIMIT 1',
+            'SELECT * FROM ' . $driver->quoteIdentifier($table) . ' WHERE ' . $where . $driver->page(1),
             $bindings
         );
         if (! $row) {

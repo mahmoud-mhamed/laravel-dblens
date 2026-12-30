@@ -104,7 +104,7 @@ class TableController extends Controller
         $cols = array_values(array_unique(array_filter($cols)));
         $qcols = implode(',', array_map(fn ($c) => $driver->quoteIdentifier($c), $cols));
         $qt = $driver->quoteIdentifier($table);
-        $rows = $driver->connection()->select("SELECT {$qcols} FROM {$qt} LIMIT {$max}");
+        $rows = $driver->connection()->select("SELECT {$qcols} FROM {$qt}" . $driver->page($max));
         $rows = array_map(fn ($r) => (array) $r, $rows);
         $truncated = count($rows) >= $max;
 

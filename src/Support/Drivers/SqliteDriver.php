@@ -3,12 +3,13 @@
 namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Illuminate\Database\Connection;
-use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\CommonDriver;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 
 class SqliteDriver implements DriverInterface
 {
-    use DumpsTables, StreamsRows;
+    use CommonDriver, StreamsRows;
 
     public function __construct(protected Connection $conn) {}
 
@@ -81,7 +82,7 @@ class SqliteDriver implements DriverInterface
             fn ($r) => (int) $r->hidden !== 1
         );
 
-        return array_values(array_map(fn ($r) => [
+        return array_values(array_map(fn ($r) => ColumnDefault::read([
             'name' => (string) $r->name,
             'type' => (string) $r->type,
             'nullable' => ! (bool) $r->notnull,
@@ -89,7 +90,7 @@ class SqliteDriver implements DriverInterface
             'key' => $r->pk ? 'PRI' : null,
             'extra' => [2 => 'VIRTUAL GENERATED', 3 => 'STORED GENERATED'][(int) $r->hidden] ?? null,
             'comment' => null,
-        ], $rows));
+        ], 'sqlite'), $rows));
     }
 
     public function indexes(string $table): array
@@ -166,10 +167,7 @@ class SqliteDriver implements DriverInterface
     {
         $sql = "ALTER TABLE {$this->quoteIdentifier($table)} ADD COLUMN {$this->quoteIdentifier($column)} " . $def['type'];
         $sql .= (! empty($def['nullable']) ? '' : ' NOT NULL');
-        if (array_key_exists('default', $def) && $def['default'] !== null && $def['default'] !== '') {
-            $d = $def['default'];
-            $sql .= ' DEFAULT ' . (is_numeric($d) || preg_match('/^(CURRENT_TIMESTAMP|NULL)$/i', $d) ? $d : $this->conn->getPdo()->quote($d));
-        }
+        if (($default = $this->defaultSql($def, 'CURRENT_TIMESTAMP|NULL')) !== null) $sql .= " DEFAULT {$default}";
         $this->conn->statement($sql);
     }
 
@@ -280,10 +278,7 @@ class SqliteDriver implements DriverInterface
                 $hasAuto = true;
             } else {
                 if (! empty($c['nullable']) === false) $line .= ' NOT NULL';
-                if (array_key_exists('default', $c) && $c['default'] !== null && $c['default'] !== '') {
-                    $d = $c['default'];
-                    $line .= ' DEFAULT ' . (is_numeric($d) || preg_match('/^(CURRENT_TIMESTAMP|NULL)$/i', $d) ? $d : $this->conn->getPdo()->quote($d));
-                }
+                if (($default = $this->defaultSql($c, 'CURRENT_TIMESTAMP|NULL')) !== null) $line .= " DEFAULT {$default}";
                 if (! empty($c['primary'])) $pks[] = $this->quoteIdentifier($c['name']);
             }
             $cols[] = $line;

@@ -121,6 +121,13 @@ interface DriverInterface
      */
     public function tableSql(string $table): ?array;
 
+    /**
+     * The end of a SELECT that returns only some of its rows.
+     *
+     * @param  bool  $ordered  does it have an ORDER BY?
+     */
+    public function page(int $limit, int $offset = 0, bool $ordered = false): string;
+
     /** @return array<int,string> statements that go after the rows, to go on counting from there */
     public function sequenceSql(string $table): array;
 

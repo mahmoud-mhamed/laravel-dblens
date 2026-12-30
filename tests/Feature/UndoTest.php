@@ -134,7 +134,7 @@ it('works on a connection with a table prefix', function () {
 });
 
 it('leaves out columns the database computes', function () {
-    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->string('label', 80)->nullable()->virtualAs($this->db->getDriverName() === 'mysql' ? "concat(name, '!')" : "name || '!'"));
+    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->string('label', 80)->nullable()->virtualAs(in_array($this->db->getDriverName(), ['mysql', 'mariadb'], true) ? "concat(name, '!')" : "name || '!'"));
     $before = ($this->all)();
 
     $this->editor->update($this->on, 'dblens_u_users', ['id' => 2], ['name' => 'x']);

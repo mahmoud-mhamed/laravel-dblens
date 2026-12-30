@@ -4,17 +4,20 @@ namespace MahmoudMhamed\DbLens\Support\Drivers;
 
 use Generator;
 use Illuminate\Database\Connection;
-use MahmoudMhamed\DbLens\Support\Drivers\Concerns\DumpsTables;
+use MahmoudMhamed\DbLens\Support\Drivers\Concerns\CommonDriver;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
 use MahmoudMhamed\DbLens\Support\Row;
+use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
 use MahmoudMhamed\DbLens\Support\Schema\PgsqlTableSql;
 use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
 class PgsqlDriver implements DriverInterface
 {
-    use DumpsTables, RunsInReadOnlyTransaction;
+    use CommonDriver, RunsInReadOnlyTransaction;
     use StreamsRows { stream as private streamRows; }
+
+    private const DEFAULTS = 'CURRENT_TIMESTAMP(\(\d*\))?|NOW\(\)|NULL|TRUE|FALSE';
 
     public function __construct(protected Connection $conn) {}
 
@@ -144,7 +147,7 @@ class PgsqlDriver implements DriverInterface
              ORDER BY ordinal_position",
             [$this->schema(), $table]
         );
-        return array_map(fn ($r) => [
+        return array_map(fn ($r) => ColumnDefault::read([
             'name' => (string) $r->name,
             'type' => (string) $r->type,
             'nullable' => strtoupper((string) $r->nullable) === 'YES',
@@ -152,7 +155,7 @@ class PgsqlDriver implements DriverInterface
             'key' => $r->key ?: null,
             'extra' => $r->extra ?: null,
             'comment' => $r->comment ?: null,
-        ], $rows);
+        ], 'pgsql'), $rows);
     }
 
     public function indexes(string $table): array
@@ -271,14 +274,7 @@ class PgsqlDriver implements DriverInterface
     {
         $sql = (string) $def['type'];
         $sql .= (! empty($def['nullable']) ? '' : ' NOT NULL');
-        if (array_key_exists('default', $def) && $def['default'] !== null && $def['default'] !== '') {
-            $d = $def['default'];
-            if (preg_match('/^(CURRENT_TIMESTAMP|NOW\(\)|NULL|TRUE|FALSE)$/i', $d) || is_numeric($d)) {
-                $sql .= ' DEFAULT ' . $d;
-            } else {
-                $sql .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-            }
-        }
+        if (($default = $this->defaultSql($def, self::DEFAULTS)) !== null) $sql .= " DEFAULT {$default}";
         return $sql;
     }
 
@@ -296,15 +292,13 @@ class PgsqlDriver implements DriverInterface
         $c = $this->quoteIdentifier($column);
         $this->conn->statement("ALTER TABLE {$t} ALTER COLUMN {$c} TYPE " . $def['type']);
         $this->conn->statement("ALTER TABLE {$t} ALTER COLUMN {$c} " . (empty($def['nullable']) ? 'SET NOT NULL' : 'DROP NOT NULL'));
-        if (array_key_exists('default', $def)) {
-            if ($def['default'] === null || $def['default'] === '') {
-                $this->conn->statement("ALTER TABLE {$t} ALTER COLUMN {$c} DROP DEFAULT");
-            } else {
-                $d = $def['default'];
-                $dQuoted = (preg_match('/^(CURRENT_TIMESTAMP|NOW\(\)|NULL|TRUE|FALSE)$/i', $d) || is_numeric($d)) ? $d : $this->conn->getPdo()->quote($d);
-                $this->conn->statement("ALTER TABLE {$t} ALTER COLUMN {$c} SET DEFAULT {$dQuoted}");
-            }
+        $default = $this->defaultSql($def, self::DEFAULTS);
+        // An identity column has no default to drop.
+        if ($default !== null || stripos($def['extra'] ?? '', 'auto_increment') === false) {
+            $this->conn->statement("ALTER TABLE {$t} ALTER COLUMN {$c} " . ($default === null ? 'DROP DEFAULT' : "SET DEFAULT {$default}"));
         }
+        $comment = $def['comment'] ?? null;
+        $this->conn->statement("COMMENT ON COLUMN {$t}.{$c} IS " . ($comment === null || $comment === '' ? 'NULL' : $this->conn->getPdo()->quote($comment)));
     }
 
     public function renameColumn(string $table, string $from, string $to): void
@@ -415,14 +409,7 @@ class PgsqlDriver implements DriverInterface
             }
             $line = $this->quoteIdentifier($c['name']) . ' ' . $type;
             $line .= (! empty($c['nullable']) ? '' : ' NOT NULL');
-            if (empty($c['auto_increment']) && array_key_exists('default', $c) && $c['default'] !== null && $c['default'] !== '') {
-                $d = $c['default'];
-                if (preg_match('/^(CURRENT_TIMESTAMP|NOW\(\)|NULL|TRUE|FALSE)$/i', $d) || is_numeric($d)) {
-                    $line .= ' DEFAULT ' . $d;
-                } else {
-                    $line .= ' DEFAULT ' . $this->conn->getPdo()->quote($d);
-                }
-            }
+            if (empty($c['auto_increment']) && ($default = $this->defaultSql($c, self::DEFAULTS)) !== null) $line .= " DEFAULT {$default}";
             $cols[] = $line;
             if (! empty($c['primary'])) $pks[] = $this->quoteIdentifier($c['name']);
         }

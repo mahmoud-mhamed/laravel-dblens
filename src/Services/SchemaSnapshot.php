@@ -129,17 +129,15 @@ class SchemaSnapshot
         $extra = strtolower((string) ($c['extra'] ?? ''));
         $default = $c['default'] === null ? null : (string) $c['default'];
         $expression = str_contains($extra, 'default_generated');
+        // MySQL 5.7 prints the time without saying that it isn't text.
+        $isTime = $expression || preg_match('/^(timestamp|datetime)/', $type) === 1;
 
         $serial = $default !== null && str_starts_with(strtolower($default), 'nextval(');
-        if ($serial || $default === null || strtoupper($default) === 'NULL') {
+        if ($serial || $default === null) {
             $default = null;
             $expression = false;
-        } elseif (preg_match('/^(current_timestamp|now)(\((\d*)\))?$/i', $default, $m)) {
+        } elseif ($isTime && preg_match('/^(current_timestamp|now)(\((\d*)\))?$/i', $default, $m)) {
             $default = 'CURRENT_TIMESTAMP' . (($m[3] ?? '') !== '' ? "({$m[3]})" : '');
-            $expression = true;
-        } elseif (preg_match("/^'((?:[^']|'')*)'(::[\w\s\"\[\]()]+)?$/s", $default, $m)) {
-            $default = str_replace("''", "'", $m[1]);
-        } elseif ($driver !== 'mysql' && preg_match("/[()']|::/", $default)) {
             $expression = true;
         }
 
@@ -147,7 +145,8 @@ class SchemaSnapshot
         if ($expression && ! str_starts_with($default, 'CURRENT_TIMESTAMP')) {
             // Servers print the same expression with different spacing and quoting.
             $default = preg_replace(['/_utf8mb[34](?=\\\\?\')/', '/\\\\(?=\')/'], '', $default);
-            $key = preg_replace('/\s+/', '', $default);
+            // Nor do they agree on what to call the time.
+            $key = str_ireplace('current_timestamp()', 'now()', preg_replace('/\s+/', '', $default));
         } elseif ($default !== null && preg_match('/^(\w*int|decimal|numeric|float|double|real)/', $type) && preg_match('/^-?\d+\.\d*$/', $default)) {
             $default = rtrim(rtrim($default, '0'), '.'); // decimal(8,2) stores '0' as 0.00
         }

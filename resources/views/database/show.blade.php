@@ -35,6 +35,7 @@
             ['ℹ️',  'About',       'Package info, features, & version',     route('dblens.about'),                                        'slate'],
         ];
         if ($access->allows('sql')) array_splice($quick, 4, 0, [['📈', 'Activity', 'Running and slowest queries', route('dblens.server.activity', ['connection' => $connection]), 'sky']]);
+        if ($access->edit() && config('dblens.undo.enabled', true)) array_splice($quick, 4, 0, [['↩️', 'Recent changes', 'Undo an edit or a delete', route('dblens.changes.index', ['connection' => $connection]), 'violet']]);
         if (! $access->sql()) array_shift($quick);
     @endphp
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">

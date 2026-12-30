@@ -2,6 +2,8 @@
 
 namespace MahmoudMhamed\DbLens\Tests;
 
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Storage;
 use MahmoudMhamed\DbLens\DbLensServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
 
@@ -10,6 +12,22 @@ class TestCase extends Orchestra
     protected function getPackageProviders($app): array
     {
         return [DbLensServiceProvider::class];
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Undo information, saved queries and exports go to the default disk.
+        // One folder per process, so that two runs at once don't share it.
+        config(['filesystems.disks.local.root' => sys_get_temp_dir() . '/dblens-tests-' . getmypid()]);
+        Storage::forgetDisk('local');
+        Storage::disk('local')->deleteDirectory('/');
+    }
+
+    protected function tearDown(): void
+    {
+        (new Filesystem())->deleteDirectory(sys_get_temp_dir() . '/dblens-tests-' . getmypid());
+        parent::tearDown();
     }
 
     protected function defineEnvironment($app): void

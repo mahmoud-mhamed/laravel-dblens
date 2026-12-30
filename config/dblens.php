@@ -266,6 +266,35 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Private storage
+    |--------------------------------------------------------------------------
+    | Where undo information, saved queries and background exports are kept.
+    | null uses filesystems.default. Undo information and queries are encrypted
+    | with APP_KEY; changing the key makes them unreadable.
+    */
+    'storage' => [
+        'disk' => null,
+        'path' => 'dblens',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Undo
+    |--------------------------------------------------------------------------
+    | Keep what rows held before the dashboard edited or deleted them, so that
+    | anyone with the `edit` ability can put them back.
+    |
+    | keep     — changes kept per database; older ones are removed
+    | max_rows — a change that touches more rows than this can't be undone
+    */
+    'undo' => [
+        'enabled' => env('DBLENS_UNDO', true),
+        'keep' => 100,
+        'max_rows' => 500,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | ER diagram
     |--------------------------------------------------------------------------
     | Where saved ER views are persisted as JSON.

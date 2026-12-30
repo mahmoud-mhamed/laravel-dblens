@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use MahmoudMhamed\DbLens\Http\Controllers\AboutController;
 use MahmoudMhamed\DbLens\Http\Controllers\AuthController;
+use MahmoudMhamed\DbLens\Http\Controllers\ChangeController;
 use MahmoudMhamed\DbLens\Http\Controllers\DashboardController;
 use MahmoudMhamed\DbLens\Http\Controllers\DatabaseController;
 use MahmoudMhamed\DbLens\Http\Controllers\DbObjectsController;
@@ -54,6 +55,10 @@ Route::get('/{connection}/objects', [DbObjectsController::class, 'index'])->name
 Route::delete('/{connection}/objects/{kind}/{name}', [DbObjectsController::class, 'destroy'])
     ->where('kind', 'view|routine|trigger|event')
     ->name('objects.destroy')->middleware($can('schema'));
+
+// Undo
+Route::get('/{connection}/changes', [ChangeController::class, 'index'])->name('changes.index')->middleware($can('edit'));
+Route::post('/{connection}/changes/{id}/undo', [ChangeController::class, 'undo'])->name('changes.undo')->middleware($can('edit'));
 
 // Reports on the connection
 Route::get('/{connection}/migrations', [ServerController::class, 'migrations'])->name('server.migrations');

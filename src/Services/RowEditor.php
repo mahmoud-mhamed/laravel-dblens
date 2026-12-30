@@ -106,6 +106,31 @@ class RowEditor
         return $payload;
     }
 
+    protected function journal(): ChangeJournal
+    {
+        return app(ChangeJournal::class);
+    }
+
+    protected function readRow(string $connection, string $table, array $pkValues): ?array
+    {
+        $row = $this->cm->connection($connection)->table($table)->where($pkValues)->first();
+
+        return $row ? (array) $row : null;
+    }
+
+    /** @return array<int,string> tables with a row that points at this one */
+    protected function referencingTables(string $connection, string $table, array $row): array
+    {
+        $conn = $this->cm->connection($connection);
+        $tables = [];
+        foreach ($this->schema->incomingForeignKeys($connection, $table) as $fk) {
+            $value = $row[$fk['foreign_column']] ?? null;
+            if ($value !== null && $conn->table($fk['table'])->where($fk['column'], $value)->exists()) $tables[] = $fk['table'];
+        }
+
+        return $tables;
+    }
+
     /**
      * SELECT the current row before mutating it, so we can record the
      * pre-image in the activity log.  Returns null on any failure.
@@ -168,6 +193,12 @@ class RowEditor
     public function update(string $connection, string $table, array $pkValues, array $input): int
     {
         $this->assertWritable($connection);
+
+        return $this->journal()->group($connection, 'update', $table, fn () => $this->applyUpdate($connection, $table, $pkValues, $input));
+    }
+
+    protected function applyUpdate(string $connection, string $table, array $pkValues, array $input): int
+    {
         if (empty($pkValues)) throw new RuntimeException('Cannot update: no primary key.');
         $driver = $this->cm->driver($connection);
         $columns = $this->schema->columns($connection, $table);
@@ -185,7 +216,8 @@ class RowEditor
         }
 
         $payload = $this->applyHashedCasts($table, $payload);
-        $oldRow = $this->fetchRow($connection, $table, $pkValues);
+        $before = $this->journal()->isRecording() ? $this->readRow($connection, $table, $pkValues) : null;
+        $oldRow = $before ?? $this->fetchRow($connection, $table, $pkValues);
 
         $sets = [];
         $bindings = [];
@@ -198,6 +230,16 @@ class RowEditor
             . ' SET ' . implode(', ', $sets)
             . ' WHERE ' . $whereSql;
         $affected = $driver->connection()->update($sql, array_merge($bindings, $pkBindings));
+
+        if ($affected > 0 && $before !== null) {
+            // Compare what the database stored, including columns it set itself.
+            $newPk = array_merge($pkValues, array_intersect_key($payload, $pkValues));
+            $after = $this->readRow($connection, $table, $newPk);
+            if ($after !== null) {
+                $changed = array_filter($before, fn ($old, $col) => $old !== $after[$col], ARRAY_FILTER_USE_BOTH);
+                if ($changed !== []) $this->journal()->record($table, $newPk, $changed, array_intersect_key($after, $changed));
+            }
+        }
 
         if ($affected > 0) {
             // Spatie convention: only the columns that actually changed end up
@@ -237,10 +279,19 @@ class RowEditor
     {
         $this->assertWritable($connection);
         if (empty($pkValues)) throw new RuntimeException('Cannot delete: no primary key.');
+
+        return $this->journal()->group($connection, 'delete', $table, fn () => $this->applyDelete($connection, $table, $pkValues, $fkMode));
+    }
+
+    protected function applyDelete(string $connection, string $table, array $pkValues, string $fkMode): int
+    {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
 
-        $oldRow = $this->fetchRow($connection, $table, $pkValues);
+        $before = $this->journal()->isRecording() ? $this->readRow($connection, $table, $pkValues) : null;
+        $oldRow = $before ?? $this->fetchRow($connection, $table, $pkValues);
+        // Rows the database itself will delete or unlink along with this one.
+        $linked = $before !== null && $fkMode === 'none' ? $this->referencingTables($connection, $table, $before) : [];
 
         [$where, $bindings] = PkClause::build($driver, $pkValues);
         $sql = 'DELETE FROM ' . $driver->quoteIdentifier($table) . ' WHERE ' . $where;
@@ -267,6 +318,13 @@ class RowEditor
         }
 
         if ($affected > 0) {
+            if ($before !== null) {
+                $this->journal()->record($table, $pkValues, $before, null);
+                // Still pointing here means they were left alone, as with checks turned off.
+                foreach (array_diff($linked, $this->referencingTables($connection, $table, $before)) as $child) {
+                    $this->journal()->sideEffect($child);
+                }
+            }
             $this->logger()->log('row_deleted', "Deleted row from {$table}", array_merge([
                 'connection' => $connection,
                 'table' => $table,
@@ -299,6 +357,15 @@ class RowEditor
             }
         }
 
+        if ($this->journal()->isRecording()) {
+            $pk = array_flip($this->schema->primaryKey($connection, $table));
+            $limit = (int) config('dblens.undo.max_rows', 500) + 1;
+            foreach ($conn->table($table)->where($column, $value)->limit($limit)->get() as $row) {
+                $row = (array) $row;
+                $this->journal()->record($table, array_intersect_key($row, $pk), $row, null);
+            }
+        }
+
         return (int) $conn->table($table)->where($column, $value)->delete();
     }
 
@@ -309,6 +376,12 @@ class RowEditor
     public function bulkDelete(string $connection, string $table, array $pkSets, string $fkMode = 'none'): int
     {
         $this->assertWritable($connection);
+
+        return $this->journal()->group($connection, 'bulk_delete', $table, fn () => $this->applyBulkDelete($connection, $table, $pkSets, $fkMode));
+    }
+
+    protected function applyBulkDelete(string $connection, string $table, array $pkSets, string $fkMode): int
+    {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
         $deleted = 0;
@@ -360,6 +433,12 @@ class RowEditor
     public function bulkSoftDelete(string $connection, string $table, array $pkSets, string $column = 'deleted_at'): int
     {
         $this->assertWritable($connection);
+
+        return $this->journal()->group($connection, 'bulk_soft_delete', $table, fn () => $this->applyBulkSoftDelete($connection, $table, $pkSets, $column));
+    }
+
+    protected function applyBulkSoftDelete(string $connection, string $table, array $pkSets, string $column): int
+    {
         $driver = $this->cm->driver($connection);
         $now = now()->format('Y-m-d H:i:s');
         $affected = 0;
@@ -429,6 +508,12 @@ class RowEditor
     public function bulkUpdate(string $connection, string $table, array $pkSets, string $column, mixed $value): int
     {
         $this->assertWritable($connection);
+
+        return $this->journal()->group($connection, 'bulk_update', $table, fn () => $this->applyBulkUpdate($connection, $table, $pkSets, $column, $value));
+    }
+
+    protected function applyBulkUpdate(string $connection, string $table, array $pkSets, string $column, mixed $value): int
+    {
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
         $affected = 0;

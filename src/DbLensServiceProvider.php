@@ -17,6 +17,7 @@ use MahmoudMhamed\DbLens\Http\Middleware\AuthorizeDbLens;
 use MahmoudMhamed\DbLens\Http\Middleware\DbLensThrottle;
 use MahmoudMhamed\DbLens\Services\ActivityContext;
 use MahmoudMhamed\DbLens\Services\ActivityLogger;
+use MahmoudMhamed\DbLens\Services\ChangeJournal;
 use MahmoudMhamed\DbLens\Services\TenancyManager;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\QueryRunner;
@@ -47,6 +48,7 @@ class DbLensServiceProvider extends ServiceProvider
         $this->app->singleton(Exporter::class, fn ($app) => new Exporter($app->make(ConnectionManager::class), $app->make(SchemaInspector::class), $app->make(QueryRunner::class)));
         $this->app->singleton(Importer::class, fn ($app) => new Importer($app->make(ConnectionManager::class), $app->make(SchemaInspector::class)));
         $this->app->singleton(ModelCastResolver::class, fn () => new ModelCastResolver());
+        $this->app->singleton(ChangeJournal::class);
         $this->app->singleton(ErViewStorage::class, fn () => new ErViewStorage());
         $this->app->singleton(ActivityContext::class, fn () => new ActivityContext());
         $this->app->singleton(ActivityLogger::class, fn ($app) => new ActivityLogger($app->make(ActivityContext::class)));

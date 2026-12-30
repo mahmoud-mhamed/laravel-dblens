@@ -31,6 +31,7 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 🔁 **Related rows panel** on the row page — for every incoming FK, fetches the actual related rows (configurable preview limit) with one-click navigation
 - 📋 Auto-generated forms from column metadata
 - 🗑️ Bulk delete from the browse view (checkboxes + select-all)
+- ↩️ **Undo** — edits and deletes are listed under *Recent changes* and can be put back. See [Undo](#undo)
 - 🛡️ Read-only mode flag disables every write path
 - 💥 Destructive ops require a confirmation flag + JS confirm dialog
 
@@ -45,6 +46,9 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - ⚡ Run arbitrary SQL with timing + row-count display
 - 🧭 **EXPLAIN** button — driver-aware query plan (`EXPLAIN` / `EXPLAIN QUERY PLAN`) without executing the query
 - 🔒 Read-only by default; flip a config flag to enable writes. See [Read-only mode](#read-only-mode)
+- 🎨 Highlighting, and completion of keywords, tables and columns
+- 🕘 History and named saved queries, per user and database
+- ⬇️ Download a result as CSV or JSON, up to `export_max_rows` rows
 - 🚪 `sql_editor.enabled = false` closes the editor (403) and hides its link
 - ✂️ Reads at most `max_rows` rows, so a `SELECT *` on a huge table can't crash the page
 - ⏱️ `timeout_seconds` has the server cancel a slow read (not available on SQLite)
@@ -62,6 +66,18 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 💾 **Saved views** — persist a fully laid-out diagram (positions + zoom + toggles + active table) as JSON; reload in one click
 - 📑 Side panel listing all outgoing/incoming FKs for the active table — click any to jump
 - 🔍 Search with Enter / Shift+Enter to jump between matches
+
+### Reports
+- 🧱 **Migrations** — what ran, what is pending, and which files are gone
+- 📈 **Activity** — running queries, with a button to stop one, and the slowest queries since the server's statistics were reset
+- 🩺 **Index check** — duplicate and unused indexes, and tables without a primary key
+- ⚖️ **Compare** — what one connection's structure needs to match another, with the migration for it
+
+| | MySQL / MariaDB | PostgreSQL | SQLite |
+|---|---|---|---|
+| Running queries | Needs `PROCESS` to see other users' | Needs `pg_read_all_stats` to see other users' | — |
+| Slowest queries | `performance_schema` | `pg_stat_statements` extension | — |
+| Unused indexes | `performance_schema` | Yes | — |
 
 ### Multi-tenancy (stancl/tenancy)
 - 🏢 Auto-detects an initialized tenant via [stancl/tenancy](https://tenancy-docs.com) and shows a violet pill in the topbar (`🏢 acme #t-42 · acme.app.test`)
@@ -94,6 +110,8 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 ### Export & Import
 - ⬇️ Per-table export → `SQL` (DROP + CREATE + batched INSERTs), `CSV`, or `JSON`
 - ⬇️ Full-database SQL dump, streamed row by row (on PostgreSQL, PDO holds one table in memory at a time)
+- 🔎 Export only the rows the browse page's search and filters show. A filtered SQL dump has no `DROP` / `CREATE`
+- ⏳ **Run in background** — a queued job with a progress page, for exports and imports. See [Background work](#background-work)
 - 🙈 Masked columns are left out of exports unless `mask_exports` is off
 - ⬆️ Import SQL dump (transaction-wrapped; respects strings, backticks, line + block comments)
 - ⬆️ Import CSV into an existing table (header-based column matching or positional)
@@ -102,6 +120,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - `php artisan dblens:install` — publish config, verify env, list DB connections (add `--views` for full template control)
 - `php artisan dblens:publish-config` — publish only the config file to `config/dblens.php` (add `--force` to overwrite an existing one)
 - `php artisan dblens:make-migration {table}` — generate a Laravel migration from an existing table (columns + indexes + FKs)
+- `php artisan dblens:diff {connection?}` — what a database has beyond the app's migrations; `--with=other` compares with another connection, `--write` writes the migration, `--fail` exits with an error for CI. See [Comparing structures](#comparing-structures)
 - `php artisan dblens:make-model {table}` — generate an Eloquent model (`$fillable`, `$casts`, timestamps, SoftDeletes)
 - `php artisan dblens:make-factory {table}` — generate a model factory with Faker definitions inferred per column
 - `php artisan dblens:make-seeder {table} --count=50` — generate a seeder that creates rows via the model factory
@@ -112,6 +131,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - 🪣 **Request throttle** per user and IP, built on Laravel's rate limiter (uses your cache store)
 - 📦 CSS and JS ship with the package — nothing is loaded from a CDN
 - 🔐 `read_only` flag that disables every mutation, regardless of route — see [Read-only mode](#read-only-mode)
+- 👥 One Gate ability per operation, settings per connection, and hidden tables — see [Permissions](#permissions)
 - ✅ Explicit confirmation flag required for destructive operations
 - 🎯 Allowlist of permitted DB connections (`config('dblens.connections.allowed')`)
 - 🔍 Identifier quoting on every dynamic name — no string concatenation of unsafe input
@@ -305,6 +325,9 @@ return [
 | `DBLENS_DOMAIN` | — | Mount on a subdomain |
 | `DBLENS_DEFAULT_CONNECTION` | `DB_CONNECTION` | Pre-selected connection |
 | `DBLENS_SQL_WRITES` | `false` | Allow INSERT/UPDATE/DELETE/ALTER in the SQL editor |
+| `DBLENS_ALLOW_TRUNCATE` / `_DROP_TABLE` / `_DELETE_ALL` | `false` | Allow emptying and dropping tables |
+| `DBLENS_ALLOW_EXPORT` / `_IMPORT` / `_GENERATE` / `_KILL` | `true` | Allow exports, imports, fake rows, and stopping queries |
+| `DBLENS_UNDO` | `true` | Keep old values so edits and deletes can be undone |
 | `DBLENS_MASK_EXPORTS` | `true` | Leave masked columns out of exports. Turn off for a full backup. |
 | `DBLENS_PASSWORD` | — | Dashboard password (bcrypt hash recommended). When unset, the password gate is skipped. |
 | `DBLENS_LOG_ACTIVITY` | `auto` | Activity log integration: `true` / `false` / `auto` (auto-enable when spatie/laravel-activitylog is installed and its table exists) |
@@ -386,6 +409,83 @@ The package's default `viewDbLens` gate only allows access in the `local` enviro
 
 ---
 
+## Permissions
+
+The gate above decides who gets in. `abilities` decides what they may do, one Gate ability per operation:
+
+```php
+// config/dblens.php
+'abilities' => [
+    'view' => null,             // null: everyone who gets in
+    'edit' => 'dblens-edit',    // rows, CSV import, undo
+    'schema' => 'dblens-schema',// tables, columns, indexes, keys, views…
+    'sql' => 'dblens-sql',      // the SQL editor and the activity page
+    'export' => null,
+],
+
+// A service provider. The connection's name is passed along.
+Gate::define('dblens-edit', fn ($user, string $connection) => $user->is_admin || $connection === 'staging');
+```
+
+Importing a SQL dump, and writing in the SQL editor, need both `edit` and `schema`. An ability that isn't defined anywhere denies the operation.
+
+### Per connection
+
+`connections.settings` makes a connection stricter than the global settings. It can't loosen one:
+
+```php
+'connections' => [
+    'settings' => [
+        'production' => [
+            'read_only' => true,
+            'allow_export' => false,
+            'hidden_tables' => ['personal_access_tokens'],
+            'sql_editor' => ['enabled' => false],
+        ],
+    ],
+],
+```
+
+It takes `read_only`, `hidden_tables`, every `allow_*` flag, and `sql_editor.enabled` / `sql_editor.allow_writes`.
+
+### Hidden tables
+
+Tables in `hidden_tables` (`*` works: `telescope_*`) are left out of lists, search, the ER diagram, links, exports and comparisons, and the SQL editor refuses statements that name them. A view that reads one still shows its data, and its name can appear in another table's foreign keys. Use database privileges where someone must not be able to read a table.
+
+---
+
+## Undo
+
+Before the dashboard edits or deletes a row, it keeps what the row held. *Recent changes* lists those and puts one back, as a whole: a bulk edit or a cascading delete is undone completely, or not at all when one of its rows changed since.
+
+- The values are encrypted with `APP_KEY` on `storage.disk`, masked columns included. The page shows those as dots.
+- Not covered: truncate, delete-all, schema changes, imports, the SQL editor, and rows that the database deletes itself through `ON DELETE CASCADE`. The page says so when that happened.
+- `undo.keep` (100) changes are kept per database, and one of more than `undo.max_rows` (500) rows can't be undone. `DBLENS_UNDO=false` turns it off.
+
+---
+
+## Background work
+
+*Run in background* in the export dialog and on the import page queues a job and shows its progress under *Transfers*. Each user only sees their own, and files are removed after `background.keep_hours` (24).
+
+- Run a worker: `php artisan queue:work --timeout=3600`. Keep the queue connection's `retry_after` above `background.timeout`. With the `sync` driver the work runs right after the page has loaded.
+- The files hold table data unencrypted, so a public disk is refused. With several servers, `storage.disk` must be one they share.
+
+---
+
+## Comparing structures
+
+```bash
+php artisan dblens:diff                          # the default connection against the app's migrations
+php artisan dblens:diff staging --with=production --write
+```
+
+Without `--with`, your migrations run on a new, empty database that is dropped afterwards, so the user needs the right to create one (MySQL, MariaDB, PostgreSQL). While they run, every connection of the app points at that database, and queued jobs, mail and cache writes go nowhere. Other side effects of a migration, such as an HTTP request, do happen.
+
+In a generated migration, whatever would remove something is commented out: a rename looks like a removal and an addition. Full-text, spatial, partial and expression indexes, and generated columns, are pointed out for you to add.
+
+---
+
 ## Read-only mode
 
 Set `DBLENS_READONLY=true` to refuse every write: rows, bulk actions, fake-data generation, schema changes, imports and the SQL editor. It wins over `sql_editor.allow_writes` and the `allow_*` flags.
@@ -429,6 +529,11 @@ All routes are mounted under `config('dblens.viewer.path')` (default `/dblens`) 
 | GET | `/{conn}` | `dblens.database.show` |
 | GET | `/{conn}/search?q=…` | `dblens.search` |
 | GET | `/{conn}/sql` · POST `/{conn}/sql` | `dblens.sql.show` · `dblens.sql.run` |
+| POST | `/{conn}/sql/export` | `dblens.sql.export` |
+| GET | `/{conn}/migrations` · `/index-check` · `/compare?with=…` | `dblens.server.migrations/indexes/compare` |
+| GET / POST | `/{conn}/activity` · POST `/activity/{id}/stop` | `dblens.server.activity` · `dblens.server.stop` |
+| GET / POST | `/{conn}/changes` · POST `/changes/{id}/undo` | `dblens.changes.index` · `dblens.changes.undo` |
+| GET / POST | `/{conn}/transfers` · GET `/transfers/{id}/download` | `dblens.transfers.index/export` · `dblens.transfers.download` |
 | GET | `/{conn}/export` | `dblens.database.export` |
 | GET | `/{conn}/import` · POST `/{conn}/import` | `dblens.database.import.form` · `dblens.database.import` |
 | GET | `/{conn}/create-table` · POST | `dblens.table.create.form` · `dblens.table.create` |
@@ -462,7 +567,12 @@ src/
 ├── Services/
 │   ├── ConnectionManager.php       allowlist + Laravel connection factory
 │   ├── SchemaInspector.php         tables/columns/indexes/FKs/info
-│   ├── QueryRunner.php             browse, findRow, globalSearch, runRaw
+│   ├── QueryRunner.php             browse, findRow, globalSearch, runRaw, exportRaw
+│   ├── ChangeJournal.php           undo
+│   ├── ServerMonitor.php           running / slow queries, index usage
+│   ├── SchemaSnapshot.php          a database's structure in one normal form
+│   ├── MigrationSandbox.php        what the app's migrations build
+│   ├── Transfers.php               background exports and imports
 │   ├── RowEditor.php               insert/update/delete + bulkDelete
 │   ├── TableEditor.php             column/index/FK/table mutations
 │   ├── Exporter.php                streamed SQL/CSV/JSON export
@@ -481,9 +591,18 @@ src/
 
 Driver implementations isolate vendor-specific SQL. Adding a new driver = implementing `DriverInterface`.
 
+### Tests
+
+```bash
+vendor/bin/pest
+DBLENS_TEST_DB_URL=mysql://root@127.0.0.1:3306/dblens_test vendor/bin/pest   # also on a real server
+```
+
+The second creates and drops tables named `dblens_*`, and databases named `dblens_left`, `dblens_right` and `dblens_scratch_*`. Point it at a scratch server.
+
 ### Building the assets
 
-`resources/dist` is committed, so using the package needs no build step. After changing classes in the views, or the Alpine or Tailwind version in `package.json`:
+`resources/dist` is committed, so using the package needs no build step. After changing classes in the views, `resources/js`, or a version in `package.json`:
 
 ```bash
 npm install && npm run build
@@ -503,11 +622,13 @@ npm install && npm run build
 - `MODIFY COLUMN`, `DROP FOREIGN KEY`, `ADD FOREIGN KEY` (via `ALTER`) — not supported by SQLite itself; DbLens throws a clear error rather than silently rebuilding the table.
 - `TRUNCATE` is emulated as `DELETE FROM`.
 
+**SQL Server:** a driver is included, but it isn't covered by the test suite.
+
 ---
 
 ## Roadmap
 
-- Phase 5 (planned): SQL history + saved queries + ER diagram + slow-log viewer
+- Translations (Arabic / RTL) and a dark theme
 
 ---
 

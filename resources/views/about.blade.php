@@ -385,6 +385,11 @@
             @foreach ([
                 ['🗂', 'Table browser', 'Paginated rows with per-column inline filters, row-preview popover (search + not-null toggle), sort, search, bulk delete, bulk edit, duplicate & copy-as-JSON/INSERT. Remembers each table\'s view (per_page + filters).'],
                 ['✏️', 'Inline cell editor', 'Double-click any cell to edit in place — text, numbers, dates, enums, FK lookups, JSON modal with format/minify/validate, NULL button.'],
+                ['↩️', 'Undo', 'Puts back edited and deleted rows, bulk and cascading ones included.'],
+                ['👥', 'Permissions', 'One Gate ability per operation, stricter settings per connection, and hidden tables.'],
+                ['⚖️', 'Compare structures', 'With another connection or with your migrations, and the migration for the difference.'],
+                ['📈', 'Activity & indexes', 'Running and slowest queries, duplicate and unused indexes.'],
+                ['⏳', 'Background transfers', 'Large exports and imports in a queued job, with progress.'],
                 ['🪶', 'Soft-delete aware', 'Rows with `deleted_at` highlighted red across browse + tree; one-click "Not deleted" filter, soft-delete option in confirm dialog, ↩ restore button.'],
                 ['🌳', 'Tree view', 'Hierarchical view for self-referential tables with per-node child search, jump-to-row, browse-children buttons, expand/collapse all.'],
                 ['🧱', 'Schema editor', 'Add / rename / drop columns and indexes, manage foreign keys, drop or truncate tables. Validated via FormRequest.'],

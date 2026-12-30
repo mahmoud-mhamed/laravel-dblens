@@ -1,5 +1,8 @@
 # laravel-dblens
 
+[![Tests](https://github.com/mahmoud-mhamed/laravel-dblens/actions/workflows/tests.yml/badge.svg)](https://github.com/mahmoud-mhamed/laravel-dblens/actions/workflows/tests.yml)
+[![Latest version](https://img.shields.io/packagist/v/mahmoud-mhamed/laravel-dblens)](https://packagist.org/packages/mahmoud-mhamed/laravel-dblens)
+
 A phpMyAdmin-style database browser & manager for Laravel — built with Blade, Tailwind and Alpine.js. Browse, search, edit rows, alter schema, import/export, and run SQL — all from a clean dashboard mounted in your app.
 
 > ⚠️ DbLens is a **powerful tool**. By default it is enabled only in the `local` environment. Read the [Security](#security) section before turning it on in production.
@@ -11,6 +14,7 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 ### Browsing
 - 🗂️ List databases / tables of any configured Laravel DB connection
 - 🎛️ Dashboard with quick-action cards (SQL · ER · DB Objects · About) + per-DB stats (tables / rows / size / largest)
+- 📱 Works on phones and tablets: the sidebar becomes a drawer, and wide tables scroll by themselves
 - 📊 Table info card (engine, collation, size, rows, auto-increment, created/updated, comment)
 - 🧱 Structure view: columns, indexes, outgoing FKs, **incoming** FKs (who references this table)
 - 🔍 **Per-table search** plus optional **per-column inline filters** in the header row
@@ -76,11 +80,13 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 🩺 **Index check** — duplicate and unused indexes, and tables without a primary key
 - ⚖️ **Compare** — what one connection's structure needs to match another, with the migration for it
 
-| | MySQL / MariaDB | PostgreSQL | SQLite |
-|---|---|---|---|
-| Running queries | Needs `PROCESS` to see other users' | Needs `pg_read_all_stats` to see other users' | — |
-| Slowest queries | `performance_schema` | `pg_stat_statements` extension | — |
-| Unused indexes | `performance_schema` | Yes | — |
+| | MySQL / MariaDB | PostgreSQL | SQL Server | SQLite |
+|---|---|---|---|---|
+| Running queries | Needs `PROCESS` to see other users' | Needs `pg_read_all_stats` to see other users' | Needs `VIEW SERVER STATE` | — |
+| Slowest queries | `performance_schema` | `pg_stat_statements` extension | Needs `VIEW SERVER STATE` | — |
+| Unused indexes | `performance_schema` | Yes | Needs `VIEW SERVER STATE` | — |
+
+MariaDB has `performance_schema` off by default.
 
 ### Multi-tenancy (stancl/tenancy)
 - 🏢 Auto-detects an initialized tenant via [stancl/tenancy](https://tenancy-docs.com) and shows a violet pill in the topbar (`🏢 acme #t-42 · acme.app.test`)
@@ -111,11 +117,11 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 
 ### Export & Import
 - ⬇️ Per-table export → `SQL` (DROP + CREATE + batched INSERTs), `CSV`, or `JSON`
-- ⬇️ Full-database SQL dump, streamed row by row (on PostgreSQL, PDO holds one table in memory at a time)
+- ⬇️ Full-database SQL dump with the structure, streamed row by row (on PostgreSQL, PDO holds one table in memory at a time). See [SQL dumps](#sql-dumps)
 - 🔎 Export only the rows the browse page's search and filters show. A filtered SQL dump has no `DROP` / `CREATE`
 - ⏳ **Run in background** — a queued job with a progress page, for exports and imports. See [Background work](#background-work)
 - 🙈 Masked columns are left out of exports unless `mask_exports` is off
-- ⬆️ Import SQL dump (transaction-wrapped; respects strings, backticks, line + block comments)
+- ⬆️ Import SQL dump (respects strings, backticks, line + block comments). One that fails is undone as a whole on PostgreSQL, and elsewhere when it only holds data
 - ⬆️ Import CSV into an existing table (header-based column matching or positional)
 
 ### Artisan commands
@@ -142,9 +148,11 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 
 ### Supported drivers
 - MySQL / MariaDB
-- PostgreSQL (limited DDL export — data only in full-DB dump)
+- PostgreSQL 14+
 - SQLite (limited schema mutations — many `ALTER` ops require table rebuild)
-- SQL Server (a driver is included, but nothing tests it)
+- SQL Server 2017+ (SQL dumps hold rows only)
+
+The tests run against MySQL 8.4, MariaDB 11.4, PostgreSQL 14 and 18, SQL Server 2022 and SQLite, on Laravel 10 to 13.
 
 ---
 
@@ -154,7 +162,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 
 - PHP `^8.1`
 - Laravel `10.x` / `11.x` / `12.x` / `13.x`
-- One of: MySQL, MariaDB, PostgreSQL, SQLite
+- One of: MySQL, MariaDB, PostgreSQL, SQLite, SQL Server
 
 ### 1. Install the package
 
@@ -501,6 +509,20 @@ Before the dashboard edits or deletes a row, it keeps what the row held. *Recent
 
 ---
 
+## SQL dumps
+
+| | MySQL / MariaDB | PostgreSQL | SQLite | SQL Server |
+|---|---|---|---|---|
+| Tables, keys, indexes | Yes | Yes, with sequences, enum types, extensions and comments | Yes | Rows only |
+| Views that read the tables | — | Yes, since a table can't be dropped under them | — | — |
+
+- Triggers, functions, other views, owners and privileges are left out. The dump names the triggers a table had.
+- Foreign keys are turned off while a dump is restored. PostgreSQL has no switch for that, so its dumps add the keys after all rows, and a dump of rows alone puts each table after those it references. Tables that reference each other in a circle need their structure in the dump too.
+- A key to a table that isn't where the dump is restored is skipped on PostgreSQL.
+- A partition of a PostgreSQL table is dumped as rows only.
+
+---
+
 ## Comparing structures
 
 ```bash
@@ -527,7 +549,7 @@ Not from any migration
 
 - Queries for data find nothing. A migration that can't go on without a row is listed as not followed completely, together with anything else that couldn't be read.
 - Code that still holds a real connection is refused. Queued jobs, mail and cache writes go nowhere. Other side effects of a migration, such as an HTTP request or a deleted file, do happen.
-- `--sandbox` runs the migrations on a temporary database instead, and drops it afterwards. That is exact, but the user must be allowed to create one. PostgreSQL always works this way, and SQLite uses a temporary file.
+- `--sandbox` runs the migrations on a temporary database instead, and drops it afterwards. That is exact, but the user must be allowed to create one. PostgreSQL and SQL Server always work this way, and SQLite uses a temporary file.
 
 On Laravel 10, a migration that changes a column needs `doctrine/dbal`. In a generated migration, whatever would remove something is commented out: a rename looks like a removal and an addition. Full-text, spatial, partial and expression indexes, and generated columns, are pointed out for you to add.
 
@@ -655,9 +677,10 @@ Driver implementations isolate vendor-specific SQL. Adding a new driver = implem
 ```bash
 vendor/bin/pest
 DBLENS_TEST_DB_URL=mysql://root@127.0.0.1:3306/dblens_test vendor/bin/pest   # also on a real server
+DBLENS_TEST_DB_URL=pgsql://postgres:secret@127.0.0.1:5432/dblens_test vendor/bin/pest
 ```
 
-The second creates and drops tables named `dblens_*`, and databases named `dblens_left`, `dblens_right` and `dblens_scratch_*`. Point it at a scratch server.
+With a URL they create and drop tables and databases named `dblens_*`. Point it at a scratch server. GitHub Actions runs them on every push, on each Laravel version and each database.
 
 ### Building the assets
 
@@ -674,14 +697,16 @@ npm install && npm run build
 **MySQL / MariaDB:** Full feature support.
 
 **PostgreSQL:**
-- Schema mutations supported, but `MODIFY COLUMN` is split into 3 separate `ALTER`s (type, null, default).
-- Full-database SQL dump exports **data only** — re-creating the DDL is out of scope; use `pg_dump` for full schema dumps.
+- `MODIFY COLUMN` is split into separate `ALTER`s (type, null, default, comment).
 
 **SQLite:**
 - `MODIFY COLUMN`, `DROP FOREIGN KEY`, `ADD FOREIGN KEY` (via `ALTER`) — not supported by SQLite itself; DbLens throws a clear error rather than silently rebuilding the table.
 - `TRUNCATE` is emulated as `DELETE FROM`.
 
-**SQL Server:** a driver is included, but it isn't covered by the test suite.
+**SQL Server:**
+- SQL dumps hold rows only. `dblens:diff` runs the migrations on a temporary database.
+- `EXPLAIN` isn't supported.
+- Read-only mode has no read-only transaction to rely on: whatever ran is rolled back.
 
 ---
 

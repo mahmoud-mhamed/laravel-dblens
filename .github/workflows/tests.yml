@@ -1,0 +1,90 @@
+name: Tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  laravel:
+    name: Laravel ${{ matrix.laravel }} · PHP ${{ matrix.php }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { laravel: 10, php: '8.1', testbench: 8 }
+          - { laravel: 11, php: '8.2', testbench: 9 }
+          - { laravel: 12, php: '8.3', testbench: 10 }
+          - { laravel: 13, php: '8.4', testbench: 11 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '${{ matrix.php }}', extensions: 'pdo_sqlite, zip', coverage: none }
+      - run: |
+          # Old Laravel versions have advisories, which would stop the install.
+          composer config audit.block-insecure false
+          composer require --dev --no-update "orchestra/testbench:^${{ matrix.testbench }}.0"
+          if [ "${{ matrix.laravel }}" = 10 ]; then composer require --dev --no-update "doctrine/dbal:^3.5"; fi
+          composer update --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/pest
+
+  database:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            url: mysql://root:Secret_1@127.0.0.1:3306/dblens_test
+            run: -p 3306:3306 -e MYSQL_ROOT_PASSWORD=Secret_1 mysql:8.4
+          - name: MariaDB 11.4
+            url: mysql://root:Secret_1@127.0.0.1:3306/dblens_test
+            run: -p 3306:3306 -e MARIADB_ROOT_PASSWORD=Secret_1 mariadb:11.4 --performance-schema=ON
+          - name: PostgreSQL 14
+            url: pgsql://postgres:Secret_1@127.0.0.1:5432/dblens_test
+            run: -p 5432:5432 -e POSTGRES_PASSWORD=Secret_1 postgres:14
+          - name: PostgreSQL 18
+            url: pgsql://postgres:Secret_1@127.0.0.1:5432/dblens_test
+            run: -p 5432:5432 -e POSTGRES_PASSWORD=Secret_1 postgres:18
+          - name: SQL Server 2022
+            url: sqlsrv://sa:Secret_1@127.0.0.1:1433/dblens_test?trust_server_certificate=1
+            run: -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Secret_1 mcr.microsoft.com/mssql/server:2022-latest
+    env:
+      DBLENS_TEST_DB_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker run -d --name server ${{ matrix.run }}
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4', extensions: 'pdo_sqlite, pdo_mysql, pdo_pgsql, pdo_sqlsrv, zip', coverage: none }
+      - name: Install Microsoft's ODBC driver
+        if: startsWith(matrix.name, 'SQL Server')
+        run: |
+          curl -sSLo /tmp/repo.deb https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+          sudo dpkg -i /tmp/repo.deb
+          sudo apt-get update -q
+          sudo ACCEPT_EULA=Y apt-get install -qy msodbcsql18
+      - run: composer update --no-interaction --no-progress --prefer-dist
+      - name: Wait for the server and create the database
+        run: php tests/wait-for-server.php || (docker logs --tail 50 server; exit 1)
+      - run: vendor/bin/pest
+
+  assets:
+    name: Built assets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - name: resources/dist is up to date
+        run: git diff --exit-code --stat -- resources/dist

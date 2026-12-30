@@ -135,7 +135,7 @@ function dbLensCells(cfg) {
                 if (button) this[button.dataset.a === 'preview' ? 'showPreview' : button.dataset.a](button.closest('tr'), button);
             });
         },
-        rowUrl(tr) { return `${cfg.url}/r/${tr.dataset.k}`; },
+        rowUrl(tr) { return `${cfg.url}/r/${encodeURIComponent(tr.dataset.k)}`; },
 
         // The stored values, which the cells may show shortened.
         async values(tr) {
@@ -247,7 +247,7 @@ function dbLensCells(cfg) {
                 node.textContent = 'NULL';
             } else if (col.fkUrl && value !== '') {
                 node = document.createElement('a');
-                node.href = col.fkUrl + encodeURIComponent(JSON.stringify({ [col.fkColumn]: value }));
+                node.href = col.fkUrl + encodeURIComponent(encodeURIComponent(JSON.stringify({ [col.fkColumn]: value })));
                 node.textContent = text;
             }
             td.replaceChildren(node);

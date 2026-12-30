@@ -44,7 +44,7 @@ beforeEach(function () {
             $t->id();
             $t->unsignedInteger('zone_id')->nullable();
             $t->foreign('zone_id')->references('id')->on('zones')->onDelete('set null');
-            $t->string('name', 80)->default("it's");
+            $t->string('name', 80)->default(DB::raw("'it''s'"));
             $t->string('digits')->default('007');
             $t->decimal('total', 12, 3)->default(0);
             $t->boolean('paid')->default(false);
@@ -91,7 +91,27 @@ it('writes a migration that rebuilds a database exactly, and its reverse', funct
     expect(($this->take)('right'))->toBe([]);
 });
 
+it('creates tables after the ones they reference, even in a circle', function () {
+    Schema::connection('left')->create('z_parent', function ($t) { $t->id(); $t->foreignId('self_id')->nullable()->constrained('z_parent'); });
+    Schema::connection('left')->create('a_child', function ($t) { $t->id(); $t->foreignId('z_id')->constrained('z_parent'); });
+    $code = $this->writer->forDiff(new SchemaDiff([], ($this->take)('left')));
+    expect(strpos($code, "create('z_parent'"))->toBeLessThan(strpos($code, "create('a_child'"))->and($code)->not->toContain('Schema::table');
+    ($this->migrate)($code, 'up', 'right');
+    expect((new SchemaDiff(($this->take)('left'), ($this->take)('right')))->lines())->toBe([]);
+    ($this->migrate)($code, 'down', 'right');
+    expect(($this->take)('right'))->toBe([]);
+
+    if (! $this->mysql) return; // SQLite can't add a key to a table that exists.
+    Schema::connection('left')->table('z_parent', fn ($t) => $t->foreignId('child_id')->nullable()->constrained('a_child'));
+    $code = $this->writer->forDiff(new SchemaDiff([], ($this->take)('left')));
+    ($this->migrate)($code, 'up', 'right');
+    expect((new SchemaDiff(($this->take)('left'), ($this->take)('right')))->lines())->toBe([]);
+    ($this->migrate)($code, 'down', 'right');
+    expect(($this->take)('right'))->toBe([]);
+});
+
 it('brings a changed table in line, and leaves removals to you', function () {
+    if (! $this->mysql && version_compare(app()->version(), '11', '<')) $this->markTestSkipped('Laravel 10 rebuilds a SQLite table to change a column, which alters the others too.');
     ($this->base)('left');
     ($this->base)('right');
     Schema::connection('right')->table('orders', function ($t) {
@@ -153,7 +173,7 @@ it('finds what a database has beyond its migrations, without touching any real d
     expect(($this->take)('right'))->toBe([]);
     expect(DB::connection('left')->table('books')->pluck('title')->all())->toBe(['mine']);
 
-    Schema::connection('left')->table('books', fn ($t) => $t->dropColumn('pages'));
+    DB::connection('left')->statement('ALTER TABLE books DROP COLUMN pages');
     $this->artisan('dblens:diff', ['connection' => 'left', '--fail' => true])->expectsOutputToContain('No differences.')->assertExitCode(0);
 });
 

@@ -3,6 +3,9 @@
     // buttons' behaviour exist once, in table/cell-editor.blade.php.
     $rowBase = route('dblens.table.browse', ['connection' => $connection, 'table' => $table]) . '/r/';
     $hasDeletedAt = in_array('deleted_at', $columnNames, true);
+    $fkBase = array_map(fn ($fk) => route('dblens.table.browse', ['connection' => $connection, 'table' => $fk['foreign_table']]) . '/r/', $foreign_keys);
+    // Row keys are encoded twice in a URL. Once isn't enough for a key with a slash,
+    // and route() encodes differently from one Laravel version to the next.
 @endphp
 <tbody class="dbl-rows" id="dblens-rows">
 @forelse ($rows as $i => $row)
@@ -11,7 +14,7 @@
 @if ($hasPk && ! $readOnly)
 <td>@if ($rk)<input type="checkbox" name="keys[]" value="{{ $rk }}" aria-label="Select row">@endif</td>
 @endif
-<td class="act"><button type="button" data-a="preview" title="Preview row">👁</button>@if ($rk)<a class="open" href="{{ $rowBase . $rk }}" title="Open row page">↗</a><button type="button" data-a="copy" title="Copy row (JSON / INSERT)">📋</button>@unless ($readOnly)<a class="edit" href="{{ $rowBase . $rk }}/edit" title="Edit row">✎</a><button type="button" class="add" data-a="duplicate" title="Duplicate row">⧉</button>@if ($hasDeletedAt)<button type="button" class="add" data-a="restore" title="Restore row (clear deleted_at)" @unless ($deleted) hidden @endunless>↩</button>@endif<button type="button" class="del" data-a="delete" title="Delete row">🗑</button>@endunless @endif</td>
+<td class="act"><button type="button" data-a="preview" title="Preview row">👁</button>@if ($rk)<a class="open" href="{{ $rowBase . rawurlencode($rk) }}" title="Open row page">↗</a><button type="button" data-a="copy" title="Copy row (JSON / INSERT)">📋</button>@unless ($readOnly)<a class="edit" href="{{ $rowBase . rawurlencode($rk) }}/edit" title="Edit row">✎</a><button type="button" class="add" data-a="duplicate" title="Duplicate row">⧉</button>@if ($hasDeletedAt)<button type="button" class="add" data-a="restore" title="Restore row (clear deleted_at)" @unless ($deleted) hidden @endunless>↩</button>@endif<button type="button" class="del" data-a="delete" title="Delete row">🗑</button>@endunless @endif</td>
 @foreach ($columnNames as $name)
 @php
     $val = $row[$name] ?? null;
@@ -21,7 +24,7 @@
     if (is_bool($val)) $val = (int) $val;
     $text = $val === null ? null : \Illuminate\Support\Str::limit((string) $val, $truncate);
 @endphp
-<td class="v{{ $editable ? ' e' : '' }}">@if ($text === null)<i>NULL</i>@elseif ($fk && $val !== '' && $val !== \MahmoudMhamed\DbLens\Support\MaskedColumns::TEXT)<a href="{{ route('dblens.row.show', ['connection' => $connection, 'table' => $fk['foreign_table'], 'rowKey' => rawurlencode(json_encode([$fk['foreign_column'] => $val]))]) }}">{{ $text }}</a>@else{{ $text }}@endif</td>
+<td class="v{{ $editable ? ' e' : '' }}">@if ($text === null)<i>NULL</i>@elseif ($fk && $val !== '' && $val !== \MahmoudMhamed\DbLens\Support\MaskedColumns::TEXT)<a href="{{ $fkBase[$name] . rawurlencode(rawurlencode(json_encode([$fk['foreign_column'] => $val]))) }}">{{ $text }}</a>@else{{ $text }}@endif</td>
 @endforeach
 </tr>
 @empty

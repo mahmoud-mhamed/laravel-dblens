@@ -24,13 +24,15 @@ final class MigrationWriter
     {
         $up = $keys = $down = $dropKeys = $removals = [];
 
-        foreach ($diff->create as $name => $table) {
-            array_push($up, ...$this->createTable($name, $table, withForeignKeys: false), ...['']);
-            $down[] = "Schema::dropIfExists({$this->q($name)});";
-            if ($table['foreign_keys'] !== []) {
-                array_push($keys, ...$this->alterTable($name, array_map($this->foreignKey(...), array_values($table['foreign_keys']))));
-                array_push($dropKeys, ...$this->alterTable($name, array_map($this->dropForeignKey(...), array_values($table['foreign_keys']))));
-            }
+        [$tables, $later] = $this->inOrder($diff->create);
+        foreach ($tables as $name => $table) {
+            array_push($up, ...$this->createTable($name, $table, withForeignKeys: ! in_array($name, $later, true)), ...['']);
+            array_unshift($down, "Schema::dropIfExists({$this->q($name)});");
+        }
+        foreach ($later as $name) {
+            $foreignKeys = array_values($tables[$name]['foreign_keys']);
+            array_push($keys, ...$this->alterTable($name, array_map($this->foreignKey(...), $foreignKeys)));
+            array_push($dropKeys, ...$this->alterTable($name, array_map($this->dropForeignKey(...), $foreignKeys)));
         }
 
         foreach ($diff->alter as $name => $c) {
@@ -72,6 +74,32 @@ final class MigrationWriter
         }
 
         return $this->file($up, array_merge($dropKeys, $down));
+    }
+
+    /**
+     * Tables sorted so that each comes after the ones it references.
+     *
+     * @param  array<string,array>  $tables
+     * @return array{0:array<string,array>,1:array<int,string>} the tables, and the
+     *         names of those that reference each other, whose keys must wait
+     */
+    private function inOrder(array $tables): array
+    {
+        $sorted = $later = [];
+        while ($tables !== []) {
+            $ready = array_filter($tables, fn ($table, $name) => array_diff(
+                array_intersect(array_column($table['foreign_keys'], 'foreign_table'), array_keys($tables)),
+                [$name]
+            ) === [], ARRAY_FILTER_USE_BOTH);
+            if ($ready === []) {
+                $ready = array_slice($tables, 0, 1, true);
+                $later[] = array_key_first($ready);
+            }
+            $sorted += $ready;
+            $tables = array_diff_key($tables, $ready);
+        }
+
+        return [$sorted, $later];
     }
 
     /** @return array<int,string> */
@@ -198,6 +226,8 @@ final class MigrationWriter
                 $c['expression'] => "->default(DB::raw({$this->q("({$c['default']})")}))",
                 str_starts_with($call, 'boolean(') && in_array(strtolower($c['default']), ['0', '1', 'true', 'false'], true) => '->default(' . (in_array(strtolower($c['default']), ['1', 'true'], true) ? 'true' : 'false') . ')',
                 is_numeric($c['default']) && ! preg_match('/char|text|enum|set/', $base) => "->default({$c['default']})",
+                // Laravel 10 doesn't escape a new column's default, but does a changed one's.
+                strpbrk($c['default'], "'\\") !== false && ! str_contains($suffix, 'change') => "->default(DB::raw({$this->q($this->sqlString($c['default']))}))",
                 default => "->default({$this->q($c['default'])})",
             };
         }
@@ -205,6 +235,11 @@ final class MigrationWriter
         if ($c['comment']) $line .= "->comment({$this->q($c['comment'])})";
 
         return "{$line}{$suffix};{$note}";
+    }
+
+    private function sqlString(string $value): string
+    {
+        return "'" . str_replace("'", "''", $this->mysql ? str_replace('\\', '\\\\', $value) : $value) . "'";
     }
 
     /** 'a','it''s' from SQL as PHP strings. */

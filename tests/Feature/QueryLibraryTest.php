@@ -53,8 +53,10 @@ it('keeps each user and each database apart, and encrypted', function () {
 
     $this->actingAs($user(1));
     expect(($this->library)()['history'])->toHaveCount(1);
-    config(['database.connections.other' => ['database' => sys_get_temp_dir() . '/other.sqlite'] + config('database.connections.sqlite')]);
+    touch($file = sys_get_temp_dir() . '/dblens-other-' . getmypid() . '.sqlite');
+    config(['database.connections.other' => ['database' => $file] + config('database.connections.sqlite')]);
     expect(app(QueryLibrary::class)->for('other')['history'])->toBe([]);
+    unlink($file);
     foreach (Storage::disk('local')->allFiles() as $file) expect(Storage::disk('local')->get($file))->not->toContain('111');
 });
 

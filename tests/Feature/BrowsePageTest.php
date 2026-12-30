@@ -45,7 +45,8 @@ it('links foreign keys, marks deleted rows, and offers edits only where they wor
     DB::table('cats')->insert(['user_id' => 2]);
     DB::table('loose')->insert(['note' => 'n1']);
 
-    $this->get('/dblens/sqlite/t/cats')->assertSee('/t/users/r/%7B%22id%22%3A2%7D', false);
+    preg_match('#href="([^"]+/t/users/r/[^"]+)"#', $this->get('/dblens/sqlite/t/cats')->getContent(), $m);
+    $this->get($m[1])->assertOk()->assertViewHas('pk_values', ['id' => 2]);
     $html = $this->get('/dblens/sqlite/t/users')->getContent();
     expect(substr_count($html, 'data-d title='))->toBe(1)->and(substr_count($html, 'data-a="delete"'))->toBe(2);
     // No primary key: a preview, but nothing that needs to find the row again.
@@ -55,6 +56,14 @@ it('links foreign keys, marks deleted rows, and offers edits only where they wor
     config(['dblens.read_only' => true]);
     expect($this->get('/dblens/sqlite/t/users')->getContent())->toContain('data-a="copy"')->not->toContain('data-a="delete"')->not->toContain('class="v e"')->not->toContain('name="keys[]" value');
 });
+
+it('reaches rows whose key has special characters', function (string $key) {
+    Schema::create('codes', fn ($t) => $t->string('code')->primary());
+    DB::table('codes')->insert([['code' => $key], ['code' => 'other']]);
+
+    preg_match_all('#<a class="(?:open|edit)" href="([^"]+)"#', $this->get('/dblens/sqlite/t/codes')->getContent(), $m);
+    foreach (array_slice($m[1], $key < 'other' ? 0 : 2, 2) as $url) $this->get($url)->assertOk()->assertViewHas('pk_values', ['code' => $key]);
+})->with(['a/b', 'x%2Fy', 'q?#z', 'é ü', '100%', '{"a":1}x', "it's"]);
 
 it('picks an input for each kind of column', function (string $type, string $kind, array $options = []) {
     $column = ['name' => 'c', 'type' => $type, 'nullable' => true];

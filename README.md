@@ -482,7 +482,7 @@ php artisan dblens:diff staging --with=production --write
 
 Without `--with`, your migrations run on a new, empty database that is dropped afterwards, so the user needs the right to create one (MySQL, MariaDB, PostgreSQL). While they run, every connection of the app points at that database, and queued jobs, mail and cache writes go nowhere. Other side effects of a migration, such as an HTTP request, do happen.
 
-In a generated migration, whatever would remove something is commented out: a rename looks like a removal and an addition. Full-text, spatial, partial and expression indexes, and generated columns, are pointed out for you to add.
+On Laravel 10, a migration that changes a column needs `doctrine/dbal`. In a generated migration, whatever would remove something is commented out: a rename looks like a removal and an addition. Full-text, spatial, partial and expression indexes, and generated columns, are pointed out for you to add.
 
 ---
 

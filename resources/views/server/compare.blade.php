@@ -21,8 +21,8 @@
             @endif
         </form>
         <p class="px-4 pb-3 text-xs text-slate-500">
-            To compare with what your migrations build, run <code class="mono bg-slate-100 px-1 rounded">php artisan dblens:diff {{ $connection }}</code>.
-            It runs them on a temporary database, so it only works from the console.
+            To check it against your migrations, run <code class="mono bg-slate-100 px-1 rounded">php artisan dblens:diff {{ $connection }}</code>.
+            It goes through the migrations' own code, so it only works from the console.
         </p>
     </section>
 

@@ -56,23 +56,23 @@ final class SchemaDiff
         return $this->create === [] && $this->drop === [] && $this->alter === [];
     }
 
-    /** @return array<int,array{0:string,1:string,2:string}> [added|removed|changed, table, what] */
+    /** @return array<int,array{0:string,1:string,2:string,3:string}> [added|removed|changed, table, what, key] */
     public function lines(): array
     {
         $lines = [];
-        foreach ($this->create as $table => $t) $lines[] = ['added', $table, 'table with ' . count($t['columns']) . ' column(s)'];
-        foreach ($this->drop as $table => $t) $lines[] = ['removed', $table, 'table with ' . count($t['columns']) . ' column(s)'];
+        foreach ($this->create as $table => $t) $lines[] = ['added', $table, 'table with ' . count($t['columns']) . ' column(s)', $table];
+        foreach ($this->drop as $table => $t) $lines[] = ['removed', $table, 'table with ' . count($t['columns']) . ' column(s)', $table];
         foreach ($this->alter as $table => $c) {
-            foreach (['add' => 'added', 'drop' => 'removed'] as $key => $kind) {
-                foreach ($c["{$key}_columns"] as $column) $lines[] = [$kind, $table, "column {$column['name']} " . self::describe($column)];
-                foreach ($c["{$key}_indexes"] as $i) $lines[] = [$kind, $table, ($i['unique'] ? 'unique index ' : 'index ') . "{$i['name']} (" . implode(', ', $i['columns']) . ')'];
-                foreach ($c["{$key}_foreign_keys"] as $fk) {
+            foreach (['add' => 'added', 'drop' => 'removed'] as $action => $kind) {
+                foreach ($c["{$action}_columns"] as $name => $column) $lines[] = [$kind, $table, "column {$name} " . self::describe($column), "{$table}|column|{$name}"];
+                foreach ($c["{$action}_indexes"] as $key => $i) $lines[] = [$kind, $table, ($i['unique'] ? 'unique index ' : 'index ') . "{$i['name']} (" . implode(', ', $i['columns']) . ')', "{$table}|index|{$key}"];
+                foreach ($c["{$action}_foreign_keys"] as $key => $fk) {
                     $rules = ($fk['on_delete'] ? " on delete {$fk['on_delete']}" : '') . ($fk['on_update'] ? " on update {$fk['on_update']}" : '');
-                    $lines[] = [$kind, $table, "foreign key {$fk['column']} → {$fk['foreign_table']}.{$fk['foreign_column']}" . strtolower($rules)];
+                    $lines[] = [$kind, $table, "foreign key {$fk['column']} → {$fk['foreign_table']}.{$fk['foreign_column']}" . strtolower($rules), "{$table}|foreign_key|{$key}"];
                 }
             }
-            foreach ($c['change_columns'] as $name => $ch) $lines[] = ['changed', $table, "column {$name}: " . self::describe($ch['from']) . ' → ' . self::describe($ch['to'])];
-            if ($c['primary']) $lines[] = ['changed', $table, 'primary key: (' . implode(', ', $c['primary']['from']) . ') → (' . implode(', ', $c['primary']['to']) . ')'];
+            foreach ($c['change_columns'] as $name => $ch) $lines[] = ['changed', $table, "column {$name}: " . self::describe($ch['from']) . ' → ' . self::describe($ch['to']), "{$table}|column|{$name}"];
+            if ($c['primary']) $lines[] = ['changed', $table, 'primary key: (' . implode(', ', $c['primary']['from']) . ') → (' . implode(', ', $c['primary']['to']) . ')', "{$table}|primary"];
         }
 
         return $lines;

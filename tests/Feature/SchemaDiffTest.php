@@ -144,7 +144,7 @@ it('brings a changed table in line, and leaves removals to you', function () {
     expect((new SchemaDiff($before, ($this->take)('left')))->lines())->toBe([]);
 });
 
-it('finds what a database has beyond its migrations, without touching any real database', function () {
+it('finds what a database has beyond its migrations in a sandbox, without touching any real database', function () {
     file_put_contents("{$this->dir}/migrations/2026_01_01_000000_create_books.php", <<<'PHP'
     <?php
     return new class extends Illuminate\Database\Migrations\Migration {
@@ -164,7 +164,7 @@ it('finds what a database has beyond its migrations, without touching any real d
     $config = config('database.connections');
     $databases = fn () => $this->mysql ? DB::connection('server')->select("SHOW DATABASES LIKE 'dblens_scratch%'") : glob(sys_get_temp_dir() . '/dblens_scratch*');
 
-    $this->artisan('dblens:diff', ['connection' => 'left', '--write' => true, '--path' => "{$this->dir}/out", '--fail' => true])
+    $this->artisan('dblens:diff', ['connection' => 'left', '--sandbox' => true, '--write' => true, '--path' => "{$this->dir}/out", '--fail' => true])
         ->expectsOutputToContain('column pages')->assertExitCode(1);
 
     expect(file_get_contents(glob("{$this->dir}/out/*.php")[0]))->toContain("\$table->integer('pages')->nullable()->after('title');");
@@ -174,7 +174,7 @@ it('finds what a database has beyond its migrations, without touching any real d
     expect(DB::connection('left')->table('books')->pluck('title')->all())->toBe(['mine']);
 
     DB::connection('left')->statement('ALTER TABLE books DROP COLUMN pages');
-    $this->artisan('dblens:diff', ['connection' => 'left', '--fail' => true])->expectsOutputToContain('No differences.')->assertExitCode(0);
+    $this->artisan('dblens:diff', ['connection' => 'left', '--sandbox' => true, '--fail' => true])->expectsOutputToContain('No differences.')->assertExitCode(0);
 });
 
 it('cleans up after migrations that fail', function () {

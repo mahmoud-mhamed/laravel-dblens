@@ -140,6 +140,51 @@ class MySqlDriver implements DriverInterface
         ], $rows);
     }
 
+    /**
+     * Every table's columns, keys and indexes in five queries, however many
+     * tables there are.
+     *
+     * @return array<string,array{columns:array,primary:array<int,string>,indexes:array,foreign_keys:array}>
+     */
+    public function structure(): array
+    {
+        $rows = fn (string $sql) => array_map(fn ($r) => (array) $r, $this->conn->select($sql, [$this->db()]));
+        $out = [];
+        foreach ($rows("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME") as $t) {
+            $out[$t['name']] = ['columns' => [], 'primary' => [], 'indexes' => [], 'foreign_keys' => []];
+        }
+        foreach ($rows('SELECT TABLE_NAME AS `table`, COLUMN_NAME AS name, COLUMN_TYPE AS type, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS `default`, EXTRA AS extra, COLUMN_COMMENT AS comment
+                        FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, ORDINAL_POSITION') as $c) {
+            if (isset($out[$c['table']])) $out[$c['table']]['columns'][] = ['nullable' => strtoupper($c['nullable']) === 'YES'] + $c;
+        }
+        // A NULL column name is an expression; a sub part covers only the start of the value.
+        foreach ($rows("SELECT TABLE_NAME AS `table`, INDEX_NAME AS name, COLUMN_NAME AS `column`, NON_UNIQUE AS non_unique, INDEX_TYPE <> 'BTREE' OR SUB_PART IS NOT NULL OR COLUMN_NAME IS NULL AS special
+                        FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX") as $i) {
+            if (! isset($out[$i['table']])) continue;
+            $table = &$out[$i['table']];
+            if ($i['name'] === 'PRIMARY') {
+                $table['primary'][] = $i['column'];
+                continue;
+            }
+            $table['indexes'][$i['name']] ??= ['name' => $i['name'], 'columns' => [], 'unique' => ! $i['non_unique'], 'special' => false];
+            $table['indexes'][$i['name']]['columns'][] = (string) $i['column'];
+            if ($i['special']) $table['indexes'][$i['name']]['special'] = true;
+        }
+        unset($table);
+        // Joined here: MySQL takes seconds to join these two on a large schema.
+        $rules = [];
+        foreach ($rows('SELECT TABLE_NAME AS `table`, CONSTRAINT_NAME AS name, UPDATE_RULE AS on_update, DELETE_RULE AS on_delete
+                        FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = ?') as $r) {
+            $rules["{$r['table']}\0{$r['name']}"] = $r;
+        }
+        foreach ($rows('SELECT TABLE_NAME AS `table`, CONSTRAINT_NAME AS name, COLUMN_NAME AS `column`, REFERENCED_TABLE_NAME AS foreign_table, REFERENCED_COLUMN_NAME AS foreign_column
+                        FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = ? AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION') as $fk) {
+            if (isset($out[$fk['table']])) $out[$fk['table']]['foreign_keys'][] = $fk + ($rules["{$fk['table']}\0{$fk['name']}"] ?? ['on_update' => null, 'on_delete' => null]);
+        }
+
+        return $out;
+    }
+
     public function indexes(string $table): array
     {
         $rows = $this->conn->select(

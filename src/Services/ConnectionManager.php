@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use Illuminate\Database\Connection;
+use Illuminate\Support\ConfigurationUrlParser;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
@@ -52,6 +53,12 @@ class ConnectionManager
     {
         $this->assertAllowed($name);
         return DB::connection($name);
+    }
+
+    /** A connection's settings, with a `url` taken apart. Doesn't connect. */
+    public function configuration(string $name): array
+    {
+        return (new ConfigurationUrlParser())->parseConfiguration((array) config("database.connections.{$name}", []));
     }
 
     public function driver(string $name): DriverInterface

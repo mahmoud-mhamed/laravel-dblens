@@ -17,6 +17,13 @@ use RuntimeException;
  */
 class MigrationSandbox
 {
+    /** Settings that send queued jobs, mail and cache writes nowhere. */
+    public const QUIET = [
+        'queue.connections.dblens_none' => ['driver' => 'null'], 'queue.default' => 'dblens_none',
+        'cache.stores.dblens_none' => ['driver' => 'array'], 'cache.default' => 'dblens_none',
+        'mail.mailers.dblens_none' => ['transport' => 'array'], 'mail.default' => 'dblens_none',
+    ];
+
     public function __construct(protected ConnectionManager $cm, protected SchemaSnapshot $snapshot) {}
 
     /** @return array<string,array<string,mixed>> the structure, as SchemaSnapshot gives it */
@@ -46,11 +53,7 @@ class MigrationSandbox
                 config(["database.connections.{$each}" => $config]);
                 DB::purge($each);
             }
-            config([
-                'queue.connections.dblens_none' => ['driver' => 'null'], 'queue.default' => 'dblens_none',
-                'cache.stores.dblens_none' => ['driver' => 'array'], 'cache.default' => 'dblens_none',
-                'mail.mailers.dblens_none' => ['transport' => 'array'], 'mail.default' => 'dblens_none',
-            ]);
+            config(self::QUIET);
 
             // The same connection name, so that its schema dump is found too.
             if (Artisan::call('migrate', ['--database' => $connection, '--force' => true]) !== 0) {

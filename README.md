@@ -120,7 +120,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - `php artisan dblens:install` — publish config, verify env, list DB connections (add `--views` for full template control)
 - `php artisan dblens:publish-config` — publish only the config file to `config/dblens.php` (add `--force` to overwrite an existing one)
 - `php artisan dblens:make-migration {table}` — generate a Laravel migration from an existing table (columns + indexes + FKs)
-- `php artisan dblens:diff {connection?}` — what a database has beyond the app's migrations; `--with=other` compares with another connection, `--write` writes the migration, `--fail` exits with an error for CI. See [Comparing structures](#comparing-structures)
+- `php artisan dblens:diff {connection?}` — checks a database against each of the app's migrations; `--with=other` compares with another connection, `--write` writes the migration, `--fail` exits with an error for CI. See [Comparing structures](#comparing-structures)
 - `php artisan dblens:make-model {table}` — generate an Eloquent model (`$fillable`, `$casts`, timestamps, SoftDeletes)
 - `php artisan dblens:make-factory {table}` — generate a model factory with Faker definitions inferred per column
 - `php artisan dblens:make-seeder {table} --count=50` — generate a seeder that creates rows via the model factory
@@ -476,11 +476,30 @@ Before the dashboard edits or deletes a row, it keeps what the row held. *Recent
 ## Comparing structures
 
 ```bash
-php artisan dblens:diff                          # the default connection against the app's migrations
+php artisan dblens:diff                          # the default connection against each migration
 php artisan dblens:diff staging --with=production --write
 ```
 
-Without `--with`, your migrations run on a new, empty database that is dropped afterwards, so the user needs the right to create one (MySQL, MariaDB, PostgreSQL). While they run, every connection of the app points at that database, and queued jobs, mail and cache writes go nowhere. Other side effects of a migration, such as an HTTP request, do happen.
+Without `--with`, every migration is read in order and compared with the database. Each difference is shown next to the migration it belongs to:
+
+```
+Read 312 migration(s) without running them on any database.
+
+2026_03_04_101500_add_phone_to_customers  the database differs from it
+  missing  customers  column phone varchar(30) null
+
+2026_12_01_090000_create_returns_table  has not run yet
+  missing  returns  table with 6 column(s)
+
+Not from any migration
+  + customers  column nickname varchar(255) null
+```
+
+**MySQL and MariaDB: nothing is created, and reading rights are enough.** The migrations run against a connection without a server, which keeps the structure in memory. It follows the schema builder and raw `CREATE` / `ALTER` / `DROP` / `RENAME`, starts from a squashed schema dump, and answers `hasTable`, `hasColumn`, `information_schema` and `SHOW` from that structure.
+
+- Queries for data find nothing. A migration that can't go on without a row is listed as not followed completely, together with anything else that couldn't be read.
+- Code that still holds a real connection is refused. Queued jobs, mail and cache writes go nowhere. Other side effects of a migration, such as an HTTP request or a deleted file, do happen.
+- `--sandbox` runs the migrations on a temporary database instead, and drops it afterwards. That is exact, but the user must be allowed to create one. PostgreSQL always works this way, and SQLite uses a temporary file.
 
 On Laravel 10, a migration that changes a column needs `doctrine/dbal`. In a generated migration, whatever would remove something is commented out: a rename looks like a removal and an addition. Full-text, spatial, partial and expression indexes, and generated columns, are pointed out for you to add.
 
@@ -571,7 +590,8 @@ src/
 │   ├── ChangeJournal.php           undo
 │   ├── ServerMonitor.php           running / slow queries, index usage
 │   ├── SchemaSnapshot.php          a database's structure in one normal form
-│   ├── MigrationSandbox.php        what the app's migrations build
+│   ├── MigrationReader.php         what the app's migrations build, read without a database
+│   ├── MigrationSandbox.php        the same, by running them on a temporary one
 │   ├── Transfers.php               background exports and imports
 │   ├── RowEditor.php               insert/update/delete + bulkDelete
 │   ├── TableEditor.php             column/index/FK/table mutations

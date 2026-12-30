@@ -2,11 +2,14 @@
 
 namespace MahmoudMhamed\DbLens\Services;
 
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\Hash;
 use MahmoudMhamed\DbLens\Support\ColumnFaker;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
+use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
 use MahmoudMhamed\DbLens\Support\Row;
 use MahmoudMhamed\DbLens\Support\Schema\ColumnDefault;
+use MahmoudMhamed\DbLens\Support\Sql\Literal;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
 use RuntimeException;
 
@@ -108,6 +111,16 @@ class RowEditor
         return $payload;
     }
 
+    /** SQL Server takes no bound NULL for a binary column. */
+    private function withNulls(DriverInterface $driver, array $columns, array $payload): array
+    {
+        foreach ($columns as $c) {
+            if (array_key_exists($c['name'], $payload) && $payload[$c['name']] === null) $payload[$c['name']] = Literal::bindable($driver, null, (string) $c['type']);
+        }
+
+        return $payload;
+    }
+
     protected function journal(): ChangeJournal
     {
         return app(ChangeJournal::class);
@@ -172,10 +185,12 @@ class RowEditor
         }
         $payload = $this->applyHashedCasts($table, $payload);
         $cols = array_map(fn ($c) => $driver->quoteIdentifier($c), array_keys($payload));
-        $placeholders = array_fill(0, count($payload), '?');
+        $payload = $this->withNulls($driver, $columns, $payload);
+        $isSql = fn ($value) => $value instanceof Expression;
+        $placeholders = array_map(fn ($v) => $isSql($v) ? $v->getValue($driver->connection()->getQueryGrammar()) : '?', array_values($payload));
         $sql = 'INSERT INTO ' . $driver->quoteIdentifier($table)
             . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $placeholders) . ')';
-        $driver->connection()->insert($sql, array_values($payload));
+        $driver->connection()->insert($sql, array_values(array_filter($payload, fn ($v) => ! $isSql($v))));
 
         // Try to return the PK of the inserted row
         $pk = $this->schema->primaryKey($connection, $table);
@@ -193,7 +208,7 @@ class RowEditor
             'connection' => $connection,
             'table' => $table,
             'pk' => $pkValues,
-            'attributes' => $payload,
+            'attributes' => array_map(fn ($v) => $isSql($v) ? '(binary)' : $v, $payload),
         ]);
 
         return $pkValues;
@@ -235,9 +250,10 @@ class RowEditor
 
         $sets = [];
         $bindings = [];
-        foreach ($payload as $col => $val) {
-            $sets[] = $driver->quoteIdentifier($col) . ' = ?';
-            $bindings[] = $val;
+        foreach ($this->withNulls($driver, $columns, $payload) as $col => $val) {
+            $isSql = $val instanceof Expression;
+            $sets[] = $driver->quoteIdentifier($col) . ' = ' . ($isSql ? $val->getValue($driver->connection()->getQueryGrammar()) : '?');
+            if (! $isSql) $bindings[] = $val;
         }
         [$whereSql, $pkBindings] = PkClause::build($driver, $pkValues);
         $sql = 'UPDATE ' . $driver->quoteIdentifier($table)
@@ -511,8 +527,8 @@ class RowEditor
             $isIntPk = count($pk) === 1 && in_array($name, $pk, true) && preg_match('/int/i', (string) $c['type']);
             if ($isAutoInc || $isIntPk) {
                 unset($data[$name]);
-            } elseif ($c['type'] === 'bytea' && isset($data[$name])) {
-                $data[$name] = '\\x' . bin2hex($data[$name]); // The text form PostgreSQL reads binary values from.
+            } elseif (array_key_exists($name, $data)) {
+                $data[$name] = Literal::bindable($driver, $data[$name], (string) $c['type']);
             }
         }
 
@@ -601,7 +617,9 @@ class RowEditor
 
         $rows = [];
         for ($i = 0; $i < $count; $i++) {
-            $rows[] = $this->fakeRow($faker, $columns, $skip, $fkByCol, $fkCandidates);
+            $row = $this->fakeRow($faker, $columns, $skip, $fkByCol, $fkCandidates);
+            foreach ($columns as $c) if (array_key_exists($c['name'], $row)) $row[$c['name']] = Literal::bindable($driver, $row[$c['name']], (string) $c['type']);
+            $rows[] = $row;
         }
 
         $conn->beginTransaction();
@@ -653,9 +671,9 @@ class RowEditor
             }
             $val = ColumnFaker::value($faker, $c);
             // Respect a declared string length, e.g. varchar(20).
-            if (is_string($val) && preg_match('/\((\d+)\)/', (string) $c['type'], $m)) {
-                $val = mb_substr($val, 0, (int) $m[1]);
-            }
+            // The number in datetime(3) is something else.
+            $length = preg_match('/^tiny(text|blob)/i', (string) $c['type']) ? 255 : (preg_match('/(?:char|binary)\w*\((\d+)\)/i', (string) $c['type'], $m) ? (int) $m[1] : null);
+            if (is_string($val) && $length !== null) $val = mb_substr($val, 0, $length);
             $row[$name] = $val;
         }
 

@@ -44,7 +44,7 @@
                 <div class="flex flex-wrap gap-2 mt-3 text-xs">
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">Laravel 10 → 13</span>
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">PHP 8.1+</span>
-                    <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">MySQL · MariaDB · PostgreSQL · SQLite</span>
+                    <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">MySQL · MariaDB · PostgreSQL · SQLite · SQL Server</span>
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">Tailwind · Alpine.js</span>
                 </div>
             </div>
@@ -423,12 +423,13 @@
                 ['🧩', 'DB objects', 'Browse views, stored routines, triggers, events. Drop them from the UI.'],
                 ['📜', 'Activity log', 'Records writes through spatie/laravel-activitylog, with the request, device and session they came from, in the shape spatie-activitylog-browse shows.'],
                 ['🏢', 'Multi-tenancy', 'Auto-detects stancl/tenancy. Shows current tenant in the topbar and browses its DB transparently when routes run in tenant context.'],
-                ['📥', 'Import / export', 'CSV / JSON / SQL export of a table, of its filtered rows, or of the whole database. CSV / SQL import, with a size cap on SQL dumps.'],
+                ['📥', 'Import / export', 'CSV / JSON / SQL export of a table, of its filtered rows, or of the whole database with its structure. CSV / SQL import, with a size cap on SQL dumps.'],
                 ['🎲', 'Fake data generator', 'Insert N Faker rows from the browse screen — type/name-aware values, FK columns reuse existing referenced ids, integer & decimal ranges and enums respected. Plus make-model / make-factory / make-seeder commands.'],
                 ['🛡', 'Read-only mode', 'Refuses every write. SQL is checked twice: by its text, then by the database itself. Truncate, drop and delete-all have flags of their own, off by default.'],
+                ['📱', 'Phones and tablets', 'The sidebar becomes a drawer, and wide tables scroll by themselves.'],
                 ['🩺', 'Friendly errors', 'Misconfigured drivers (e.g. wrong port/driver) render a clean 503 page instead of a stack trace.'],
-                ['🎛', 'Drivers', 'MySQL / MariaDB, PostgreSQL and SQLite behind one interface. A SQL Server driver is included, but nothing tests it.'],
-                ['🧪', 'Tested', 'Pest + Orchestra Testbench on Laravel 10 to 13, with SQLite and with a real database server.'],
+                ['🎛', 'Drivers', 'MySQL, MariaDB, PostgreSQL, SQLite and SQL Server behind one interface.'],
+                ['🧪', 'Tested', 'On every push: Laravel 10 to 13, and each of the five databases on a real server.'],
             ] as $feat)
                 <div class="bg-white border border-slate-200 rounded p-4 hover:border-sky-300 hover:shadow transition">
                     <div class="text-2xl">{{ $feat[0] }}</div>

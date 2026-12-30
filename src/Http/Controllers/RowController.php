@@ -346,8 +346,13 @@ class RowController extends Controller
             $vals[] = is_string($v) && preg_match('/^-?(0|[1-9]\d*)(\.\d+)?$/', $v) && ! preg_match('/char|text|json|bytea/i', $types[$column] ?? '') ? $v : Literal::of($driver, $v, $types[$column] ?? '');
         }
 
+        $numbered = $schema->isNumbered($connection, $table);
         $insert = 'INSERT INTO ' . $driver->quoteIdentifier($table)
-            . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ');';
+            . ' (' . implode(', ', $cols) . ')' . ($numbered ? $driver->overriding() : '') . ' VALUES (' . implode(', ', $vals) . ');';
+        if ($numbered && $driver->name() === 'sqlsrv') {
+            $switch = 'SET IDENTITY_INSERT ' . $driver->quoteIdentifier($table);
+            $insert = "{$switch} ON;\n{$insert}\n{$switch} OFF;";
+        }
 
         return response()->json([
             'json' => json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),

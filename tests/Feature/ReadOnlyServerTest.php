@@ -8,7 +8,7 @@ use MahmoudMhamed\DbLens\Services\QueryRunner;
 
 /* Read-only mode against a real MySQL / MariaDB / PostgreSQL server; see useServer(). */
 beforeEach(function () {
-    $this->conn = useServer();
+    $this->conn = useServer('mysql|mariadb|pgsql');
     config(['dblens.read_only' => true]);
     $this->pgsql = $this->conn->getDriverName() === 'pgsql';
 
@@ -196,7 +196,6 @@ it('exports a table without loading it, and imports the full dump back', functio
         if (! $this->pgsql) expect(memory_get_peak_usage() - $usage)->toBeLessThan(2 * 1024 * 1024);
 
         $dump = Illuminate\Http\UploadedFile::fake()->createWithContent('dump.sql', $this->get('/dblens/server/export')->streamedContent());
-        if ($this->pgsql) return; // Its dumps hold data only, so there is nothing to restore into.
 
         Schema::connection('server')->disableForeignKeyConstraints();
         Schema::connection('server')->drop('dblens_ro_child');
@@ -206,7 +205,7 @@ it('exports a table without loading it, and imports the full dump back', functio
         $this->post('/dblens/server/import', ['sql_file' => $dump]);
         expect(session('dblens.error'))->toBeNull();
         expect($this->conn->selectOne('SELECT COUNT(*) AS c, MIN(body) AS lo, MAX(body) AS hi FROM dblens_ro_child'))->toEqual($before);
-        expect($this->conn->selectOne('SELECT @@SESSION.foreign_key_checks AS v')->v)->toBe(1);
+        if (! $this->pgsql) expect($this->conn->selectOne('SELECT @@SESSION.foreign_key_checks AS v')->v)->toBe(1);
     } finally {
         Schema::connection('server')->dropIfExists('dblens_ro_child');
     }

@@ -76,9 +76,11 @@ it('writes booleans, binary values and backslashes that read back the same', fun
     Schema::connection($on)->dropIfExists('dblens_x_files');
     Schema::connection($on)->create('dblens_x_files', function ($t) { $t->id(); $t->boolean('shared'); $t->binary('body')->nullable(); $t->string('path'); });
     $db = DB::connection($on);
-    $hex = bin2hex("\x89\0\xff'");
-    $body = $db->getDriverName() === 'pgsql' ? "'\\x{$hex}'" : "X'{$hex}'";
-    $db->table('dblens_x_files')->insert([['shared' => false, 'body' => DB::raw($body), 'path' => "C:\\it's\\"], ['shared' => true, 'body' => null, 'path' => '007']]);
+    $body = bytesIn($db, "\x89\0\xff'");
+    $db->table('dblens_x_files')->insert(['shared' => false, 'body' => DB::raw($body), 'path' => "C:\\it's\\"]);
+    // The form sends an empty field for the second one's body.
+    $this->post("/dblens/{$on}/t/dblens_x_files/create", ['row' => ['shared' => '1', 'body' => '', 'path' => '07']])->assertSessionMissing('dblens.error');
+    $this->put("/dblens/{$on}/t/dblens_x_files/r/2", ['row' => ['shared' => '1', 'body' => '', 'path' => '007']])->assertSessionMissing('dblens.error');
     $rows = fn () => $db->table('dblens_x_files')->orderBy('id')->get()->map(fn ($r) => MahmoudMhamed\DbLens\Support\Row::from($r))->all();
     $before = $rows();
     try {
@@ -114,6 +116,8 @@ it('keeps every digit of a float, and shows false as 0', function () {
         $isExact = fn () => expect($db->table('dblens_x_points')->where('id', 1)->value('lat'))->toBe($stored);
         $url = "/dblens/{$on}/t/dblens_x_points";
 
+        // SQL Server prints the same number with one digit more.
+        if ($db->getDriverName() === 'sqlsrv') $exact = $stored;
         $this->getJson("{$url}/r/1/values")->assertJsonPath('values.lat', $exact)->assertJsonPath('values.seen', '0');
         $this->get("{$url}/r/1/edit")->assertOk()->assertSee('value="' . $exact . '"', false)->assertSee('<option value="0" selected>', false);
         foreach (['csv', 'json', 'sql'] as $format) expect($this->get("{$url}/export?format={$format}")->streamedContent())->toContain($exact);

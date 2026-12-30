@@ -109,6 +109,12 @@ class SchemaInspector
         return array_values(array_filter($this->columns($connection, $table), fn ($c) => ! self::isGenerated($c)));
     }
 
+    /** Does it have a column that counts by itself? */
+    public function isNumbered(string $connection, string $table): bool
+    {
+        return array_filter($this->columns($connection, $table), fn ($c) => stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false) !== [];
+    }
+
     public static function isGenerated(array $column): bool
     {
         return preg_match('/(STORED|VIRTUAL) GENERATED/i', (string) ($column['extra'] ?? '')) === 1;

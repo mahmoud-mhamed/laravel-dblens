@@ -213,34 +213,25 @@ class ChangeJournal
     private function insert(string $connection, string $table, array $values): void
     {
         $driver = $this->cm->driver($connection);
-        $conn = $driver->connection();
         $query = $this->cm->table($connection, $table);
-        $numbered = array_filter($this->schema->columns($connection, $table), fn ($c) => str_contains((string) $c['extra'], 'auto_increment')) !== [];
-
-        if ($numbered && $driver->name() === 'pgsql') {
-            $sql = preg_replace('/\) values \(/', ') overriding system value values (', $query->getGrammar()->compileInsert($query, $values), 1);
-            $conn->insert($sql, array_values(array_filter($values, fn ($v) => ! $v instanceof Expression)));
-        } elseif ($numbered && $driver->name() === 'sqlsrv') {
-            $name = $driver->quoteIdentifier($table);
-            $conn->unprepared("SET IDENTITY_INSERT {$name} ON");
-            try {
-                $query->insert($values);
-            } finally {
-                $conn->unprepared("SET IDENTITY_INSERT {$name} OFF");
-            }
-        } else {
+        if (! $this->schema->isNumbered($connection, $table)) {
             $query->insert($values);
+
+            return;
         }
+
+        $sql = preg_replace('/\) values \(/', ")" . $driver->overriding() . ' values (', $query->getGrammar()->compileInsert($query, $values), 1);
+        $bindings = array_values(array_filter($values, fn ($v) => ! $v instanceof Expression));
+        $driver->withOwnNumbers($table, fn () => $driver->connection()->insert($sql, $bindings));
     }
 
-    /** PostgreSQL takes binary values only when written as such. */
+    /** Without rounding floats, and with binary values the way the database takes them. */
     private function writable(string $connection, string $table, array $values): array
     {
         $driver = $this->cm->driver($connection);
         $values = Row::exact($values);
-        if ($driver->name() !== 'pgsql') return $values;
         foreach ($this->schema->columns($connection, $table) as $c) {
-            if ($c['type'] === 'bytea' && isset($values[$c['name']])) $values[$c['name']] = new Expression(Literal::of($driver, $values[$c['name']], 'bytea'));
+            if (array_key_exists($c['name'], $values)) $values[$c['name']] = Literal::bindable($driver, $values[$c['name']], $c['type']);
         }
 
         return $values;

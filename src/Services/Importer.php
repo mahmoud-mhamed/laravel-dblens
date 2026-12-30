@@ -151,7 +151,11 @@ class Importer
 
         $qCols = implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), array_values($targetColumns)));
         $placeholders = '(' . implode(',', array_fill(0, count($targetColumns), '?')) . ')';
-        $sqlPrefix = 'INSERT INTO ' . $driver->quoteIdentifier($table) . ' (' . $qCols . ') VALUES ';
+        $numbered = array_filter($this->schema->columns($connection, $table), fn ($c) => stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false && in_array($c['name'], $targetColumns, true)) !== [];
+        $sqlPrefix = 'INSERT INTO ' . $driver->quoteIdentifier($table) . ' (' . $qCols . ')' . ($numbered ? $driver->overriding() : '') . ' VALUES ';
+        $insert = fn (array $batch, array $bindings) => $numbered
+            ? $driver->withOwnNumbers($table, fn () => $driver->connection()->insert($sqlPrefix . implode(',', $batch), $bindings))
+            : $driver->connection()->insert($sqlPrefix . implode(',', $batch), $bindings);
 
         $inserted = 0;
         $batch = [];
@@ -186,16 +190,18 @@ class Importer
                 array_push($bindings, ...$values);
 
                 if (count($batch) >= $batchSize) {
-                    $conn->insert($sqlPrefix . implode(',', $batch), $bindings);
+                    $insert($batch, $bindings);
                     $inserted += count($batch);
                     $batch = []; $bindings = [];
                     if ($progress) $progress((int) $file->ftell());
                 }
             }
             if (! empty($batch)) {
-                $conn->insert($sqlPrefix . implode(',', $batch), $bindings);
+                $insert($batch, $bindings);
                 $inserted += count($batch);
             }
+            // The next row that brings no number must not meet one of these.
+            if ($numbered) foreach ($driver->sequenceSql($table) as $sql) $conn->statement($sql);
             $conn->commit();
         } catch (\Throwable $e) {
             $conn->rollBack();

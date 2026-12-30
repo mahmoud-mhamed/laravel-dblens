@@ -38,8 +38,8 @@ it('creates a table with every type the form offers', function () {
 
     // And each of them can be shown, filled in and saved.
     foreach (['', '/structure', '/info', '/create'] as $uri) $this->get("{$this->url}/t/dblens_c_made{$uri}")->assertOk();
-    ($this->do)('POST', '/t/dblens_c_made/generate', ['count' => 3]);
-    expect(DB::connection($this->on)->table('dblens_c_made')->whereNotNull('created_at')->count())->toBe(3);
+    ($this->do)('POST', '/t/dblens_c_made/generate', ['count' => 20]);
+    expect(DB::connection($this->on)->table('dblens_c_made')->whereNotNull('created_at')->count())->toBe(20);
     $this->get("{$this->url}/t/dblens_c_made/r/1/edit")->assertOk();
 });
 

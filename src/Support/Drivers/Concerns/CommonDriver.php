@@ -10,6 +10,16 @@ trait CommonDriver
         return " LIMIT {$limit}" . ($offset > 0 ? " OFFSET {$offset}" : '');
     }
 
+    public function overriding(): string
+    {
+        return '';
+    }
+
+    public function withOwnNumbers(string $table, callable $insert): mixed
+    {
+        return $insert();
+    }
+
     public function sequenceSql(string $table): array
     {
         return [];

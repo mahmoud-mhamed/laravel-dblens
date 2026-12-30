@@ -18,7 +18,7 @@ beforeEach(function () {
         $t->id();
         $t->integer('qty');
         $t->integer('price');
-        $t->integer('total')->nullable()->storedAs('qty * price');
+        $this->db->getDriverName() === 'sqlsrv' ? $t->computed('total', 'qty * price') : $t->integer('total')->nullable()->storedAs('qty * price');
         $t->string('note')->nullable();
     });
     $this->db->table('dblens_g_lines')->insert([['qty' => 2, 'price' => 5, 'note' => 'a'], ['qty' => 3, 'price' => 5, 'note' => 'b']]);

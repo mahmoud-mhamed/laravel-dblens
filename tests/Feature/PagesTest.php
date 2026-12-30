@@ -194,3 +194,10 @@ it('keeps wide tables from widening the page on a phone', function () {
     }
     $this->get('/dblens/sqlite')->assertSee('aria-controls="dblens-menu"', false)->assertSee('id="dblens-menu"', false);
 });
+
+it('opens the form of a column in the same scope as its button', function () {
+    preg_match_all('/<tbody x-data="\{ editing: false.*?<\/tbody>/s', $this->get('/dblens/sqlite/t/users/structure')->getContent(), $bodies);
+
+    expect($bodies[0])->not->toBeEmpty();
+    foreach ($bodies[0] as $body) expect($body)->toContain('@click="editing = !editing"')->toContain('x-show="editing"');
+});

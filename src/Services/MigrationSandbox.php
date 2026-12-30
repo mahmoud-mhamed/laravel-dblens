@@ -43,6 +43,7 @@ class MigrationSandbox
         match ($driver) {
             'mysql', 'mariadb' => $live->unprepared("CREATE DATABASE `{$name}` CHARACTER SET " . ($config['charset'] ?? 'utf8mb4') . (empty($config['collation']) ? '' : " COLLATE {$config['collation']}")),
             'pgsql' => $live->unprepared("CREATE DATABASE \"{$name}\""),
+            'sqlsrv' => $live->unprepared("CREATE DATABASE [{$name}]"),
             'sqlite' => touch($config['database']),
             default => throw new RuntimeException("Comparing with migrations isn't supported on [{$driver}]."),
         };
@@ -69,6 +70,8 @@ class MigrationSandbox
             match ($driver) {
                 'mysql', 'mariadb' => DB::connection($connection)->unprepared("DROP DATABASE `{$name}`"),
                 'pgsql' => DB::connection($connection)->unprepared("DROP DATABASE \"{$name}\""),
+                // It stays in use for a while by connections kept in a pool.
+                'sqlsrv' => DB::connection($connection)->unprepared("ALTER DATABASE [{$name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{$name}]"),
                 'sqlite' => @unlink($config['database']),
             };
         }

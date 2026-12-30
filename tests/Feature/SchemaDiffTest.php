@@ -109,7 +109,7 @@ it('creates tables after the ones they reference, even in a circle', function ()
 });
 
 it('brings a changed table in line, and leaves removals to you', function () {
-    if (! $this->server && version_compare(app()->version(), '11', '<')) $this->markTestSkipped('Laravel 10 rebuilds a SQLite table to change a column, which alters the others too.');
+    if (! $this->server && version_compare(app()->version(), '12', '<')) $this->markTestSkipped('Laravel 10 and 11 rebuild a SQLite table to change a column, and get the defaults of others wrong.');
     ($this->base)('left');
     ($this->base)('right');
     Schema::connection('right')->table('orders', function ($t) {
@@ -123,7 +123,7 @@ it('brings a changed table in line, and leaves removals to you', function () {
 
     $before = ($this->take)('left');
     $diff = new SchemaDiff($before, ($this->take)('right'));
-    expect(collect($diff->lines())->map(fn ($l) => "{$l[0]} {$l[1]} " . strtok($l[2], ':'))->map(fn ($l) => preg_replace('/ (varchar|not|\(paid).*$/', '', $l))->sort()->values()->all())->toBe([
+    expect(collect($diff->lines())->map(fn ($l) => "{$l[0]} {$l[1]} " . strtok($l[2], ':'))->map(fn ($l) => preg_replace('/ (n?varchar|not|\(paid).*$/', '', $l))->sort()->values()->all())->toBe([
         'added extra table with 1 column(s)',
         'added orders column phone',
         'added orders index orders_paid',
@@ -138,6 +138,7 @@ it('brings a changed table in line, and leaves removals to you', function () {
     $left = new SchemaDiff(($this->take)('left'), ($this->take)('right'));
     expect(array_column($left->lines(), 0))->toBe(['removed', 'removed']);
 
+    if ($this->driver === 'sqlsrv') return; // It doesn't narrow a column that is in an index.
     ($this->migrate)($code, 'down', 'left');
     expect((new SchemaDiff($before, ($this->take)('left')))->lines())->toBe([]);
 });
@@ -221,7 +222,7 @@ it('changes the type of an auto-increment id both ways', function () {
     expect((new SchemaDiff(($this->take)('left'), ($this->take)('right')))->lines())->toBe([]);
     ($this->migrate)($code, 'down', 'left');
     expect((new SchemaDiff($left, ($this->take)('left')))->lines())->toBe([]);
-})->skip(fn () => ! getenv('DBLENS_TEST_DB_URL'), 'SQLite has one integer type.');
+})->skip(fn () => ! getenv('DBLENS_TEST_DB_URL') || str_starts_with(getenv('DBLENS_TEST_DB_URL'), 'sqlsrv'), 'SQLite has one integer type, and SQL Server does not change a column under its key.');
 
 it('keeps the text of a default that is an expression', function () {
     Schema::connection('left')->create('plans', function ($t) {
@@ -235,6 +236,6 @@ it('keeps the text of a default that is an expression', function () {
 
     ($this->migrate)($code, 'up', 'right');
     expect((new SchemaDiff($left, ($this->take)('right')))->lines())->toBe([]);
-    DB::connection('right')->table('plans')->insert(['id' => 1]);
+    DB::connection('right')->table('plans')->insert(['ends_at' => now()]);
     expect(DB::connection('right')->table('plans')->first()->label)->toBe('a bc');
 });

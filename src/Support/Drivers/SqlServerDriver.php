@@ -212,8 +212,8 @@ class SqlServerDriver implements DriverInterface
             'column' => (string) $r->column,
             'foreign_table' => (string) $r->foreign_table,
             'foreign_column' => (string) $r->foreign_column,
-            'on_update' => $r->on_update ?? null,
-            'on_delete' => $r->on_delete ?? null,
+            'on_update' => str_replace('_', ' ', (string) $r->on_update),
+            'on_delete' => str_replace('_', ' ', (string) $r->on_delete),
         ], $rows);
     }
 
@@ -393,6 +393,16 @@ class SqlServerDriver implements DriverInterface
     public function page(int $limit, int $offset = 0, bool $ordered = false): string
     {
         return ($ordered ? '' : ' ORDER BY (SELECT NULL)') . " OFFSET {$offset} ROWS FETCH NEXT {$limit} ROWS ONLY";
+    }
+
+    public function withOwnNumbers(string $table, callable $insert): mixed
+    {
+        $this->conn->unprepared("SET IDENTITY_INSERT {$this->qualified($table)} ON");
+        try {
+            return $insert();
+        } finally {
+            $this->conn->unprepared("SET IDENTITY_INSERT {$this->qualified($table)} OFF");
+        }
     }
 
     public function tableSql(string $table): ?array

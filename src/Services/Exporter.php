@@ -421,17 +421,16 @@ class Exporter
         $columns = $this->schema->writableColumns($connection, $table);
         $colNames = array_map(fn ($c) => $c['name'], $columns);
         $types = array_column($columns, 'type', 'name');
-        $identity = array_filter($columns, fn ($c) => str_contains((string) $c['extra'], 'auto_increment'));
+        $numbered = $this->schema->isNumbered($connection, $table);
         $into = 'INSERT INTO ' . $driver->quoteIdentifier($table) . ' (' . implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), $colNames)) . ')'
-            // GENERATED ALWAYS AS IDENTITY takes no other values without this.
-            . ($driver->name() === 'pgsql' && $identity !== [] ? ' OVERRIDING SYSTEM VALUE' : '') . " VALUES\n  ";
+            . ($numbered ? $driver->overriding() : '') . " VALUES\n  ";
 
         $hidden = config('dblens.mask_exports', true) ? array_filter($colNames, MaskedColumns::has(...)) : [];
         if ($hidden !== []) {
             fwrite($stream, '-- Values left out (dblens.mask_exports): ' . implode(', ', $hidden) . "\n");
         }
 
-        $identityInsert = $driver->name() === 'sqlsrv' && $identity !== [] ? 'SET IDENTITY_INSERT ' . $driver->quoteIdentifier($table) : null;
+        $identityInsert = $numbered && $driver->name() === 'sqlsrv' ? 'SET IDENTITY_INSERT ' . $driver->quoteIdentifier($table) : null;
         if ($identityInsert) fwrite($stream, "{$identityInsert} ON;\n");
 
         $batch = [];

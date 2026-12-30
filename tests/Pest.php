@@ -56,3 +56,11 @@ function databasesLike(string $prefix): array
         default => 'SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE ?',
     }, ["{$prefix}%"]), 'name');
 }
+
+/** Bytes as this database reads them in SQL. */
+function bytesIn(Illuminate\Database\Connection $on, string $bytes): string
+{
+    $hex = bin2hex($bytes);
+
+    return ['pgsql' => "'\\x{$hex}'", 'sqlsrv' => "0x{$hex}"][$on->getDriverName()] ?? "X'{$hex}'";
+}

@@ -32,6 +32,7 @@ afterEach(function () {
 });
 
 it('undoes edits and deletes as one change each', function (Closure $change, int $rows) {
+    if ($this->dataName() === 'dataset "edit of the key itself"' && $this->db->getDriverName() === 'sqlsrv') $this->markTestSkipped('SQL Server never changes a number it handed out.');
     $change->call($this);
     expect(($this->all)())->not->toEqual($this->before);
     expect($this->journal->recent($this->on))->toHaveCount(1);
@@ -124,7 +125,7 @@ it('works on a connection with a table prefix', function () {
 
     $this->editor->update($this->on, 'dblens_u_users', $row, ['name' => 'x']);
     $this->editor->delete($this->on, 'dblens_u_users', $row, 'cascade');
-    expect($this->db->table('u_users')->pluck('id')->all())->toBe([2])->and($this->db->table('u_posts')->count())->toBe(0);
+    expect($this->db->table('u_users')->pluck('id')->all())->toEqual([2])->and($this->db->table('u_posts')->count())->toBe(0);
     $changes = $this->journal->recent($this->on);
     expect($this->journal->undo($this->on, $changes[0]['id']))->toBe(5);
     $this->journal->undo($this->on, $changes[1]['id']);
@@ -134,7 +135,7 @@ it('works on a connection with a table prefix', function () {
 });
 
 it('leaves out columns the database computes', function () {
-    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->string('label', 80)->nullable()->virtualAs(in_array($this->db->getDriverName(), ['mysql', 'mariadb'], true) ? "concat(name, '!')" : "name || '!'"));
+    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $this->db->getDriverName() === 'sqlsrv' ? $t->computed('label', "name + '!'") : $t->string('label', 80)->nullable()->virtualAs(in_array($this->db->getDriverName(), ['mysql', 'mariadb'], true) ? "concat(name, '!')" : "name || '!'"));
     $before = ($this->all)();
 
     $this->editor->update($this->on, 'dblens_u_users', ['id' => 2], ['name' => 'x']);
@@ -149,7 +150,7 @@ it('leaves out columns the database computes', function () {
 it('puts binary values back as they were', function () {
     Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->binary('avatar')->nullable());
     $bytes = "\x89PNG\0\xff'\\";
-    $literal = $this->db->getDriverName() === 'pgsql' ? "'\\x" . bin2hex($bytes) . "'" : "X'" . bin2hex($bytes) . "'";
+    $literal = bytesIn($this->db, $bytes);
     $this->db->statement("UPDATE dblens_u_users SET avatar = {$literal} WHERE id = 2");
     $avatar = fn () => is_resource($v = $this->db->table('dblens_u_users')->find(2)->avatar) ? stream_get_contents($v) : $v;
 

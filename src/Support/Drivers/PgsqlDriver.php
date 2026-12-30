@@ -383,6 +383,12 @@ class PgsqlDriver implements DriverInterface
         return $out;
     }
 
+    public function overriding(): string
+    {
+        // GENERATED ALWAYS AS IDENTITY takes no other numbers without this.
+        return ' OVERRIDING SYSTEM VALUE';
+    }
+
     public function tableSql(string $table): ?array
     {
         return (new PgsqlTableSql($this->conn, $this->schema()))->for($table);

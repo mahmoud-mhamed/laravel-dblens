@@ -129,6 +129,12 @@ interface DriverInterface
      */
     public function page(int $limit, int $offset = 0, bool $ordered = false): string;
 
+    /** What an INSERT says before VALUES, to bring its own numbers for a column that counts by itself. */
+    public function overriding(): string;
+
+    /** Run INSERTs that do so. */
+    public function withOwnNumbers(string $table, callable $insert): mixed;
+
     /** @return array<int,string> statements that go after the rows, to go on counting from there */
     public function sequenceSql(string $table): array;
 

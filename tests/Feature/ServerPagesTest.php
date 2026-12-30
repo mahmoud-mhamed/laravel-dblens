@@ -71,7 +71,7 @@ it('refuses to stop queries when it is off, unconfirmed or read-only', function 
 ]);
 
 it('reports indexes on a real server', function () {
-    $conn = useServer();
+    $conn = useServer('mysql|mariadb|pgsql');
     Schema::connection('server')->dropIfExists('dblens_idx_child');
     Schema::connection('server')->dropIfExists('dblens_idx');
     Schema::connection('server')->create('dblens_idx', function ($t) {
@@ -105,12 +105,16 @@ it('reports indexes on a real server', function () {
 
 it('lists running and slow queries on a real server, and stops one', function (bool $close) {
     $conn = useServer();
-    $sleep = $conn->getDriverName() === 'pgsql' ? "SELECT pg_sleep(20), 'TOKEN-1' AS api_token" : "SELECT SLEEP(20), 'TOKEN-1' AS api_token";
+    $sleep = match ($conn->getDriverName()) {
+        'pgsql' => "SELECT pg_sleep(20), 'TOKEN-1' AS api_token",
+        'sqlsrv' => "DECLARE @t int; WAITFOR DELAY '00:00:20'; SELECT 'TOKEN-1' AS api_token",
+        default => "SELECT SLEEP(20), 'TOKEN-1' AS api_token",
+    };
     // A second process, so that something is running while this one looks.
-    $worker = proc_open([PHP_BINARY, '-r', '$u = parse_url($argv[1]); $p = new PDO(str_replace("mariadb", "mysql", $u["scheme"]).":host=".$u["host"].";port=".$u["port"].";dbname=".ltrim($u["path"], "/"), $u["user"], $u["pass"] ?? ""); $s = microtime(true); try { $p->query($argv[2])->fetchAll(); } catch (PDOException $e) {} echo round(microtime(true) - $s);', getenv('DBLENS_TEST_DB_URL'), $sleep], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $worker = proc_open([PHP_BINARY, '-r', '$u = parse_url($argv[1]); $d = ltrim($u["path"], "/"); $p = new PDO($u["scheme"] === "sqlsrv" ? "sqlsrv:Server={$u["host"]},{$u["port"]};Database={$d};TrustServerCertificate=1" : str_replace("mariadb", "mysql", $u["scheme"]).":host={$u["host"]};port={$u["port"]};dbname={$d}", $u["user"], $u["pass"] ?? ""); $s = microtime(true); try { $p->query($argv[2])->fetchAll(); } catch (PDOException $e) {} echo round(microtime(true) - $s);', getenv('DBLENS_TEST_DB_URL'), $sleep], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
     $monitor = app(ServerMonitor::class);
-    $find = fn () => collect($monitor->running('server'))->first(fn ($r) => preg_match('/sleep\(\?\), \? AS api_token/i', (string) $r['query']) === 1);
+    $find = fn () => collect($monitor->running('server'))->first(fn ($r) => preg_match('/(sleep\(\?\), |WAITFOR DELAY .*)\? AS api_token/is', (string) $r['query']) === 1);
     for ($i = 0; $i < 50 && ! $find(); $i++) usleep(100000);
     $session = $find();
     expect($session)->not->toBeNull()->and($session['idle'])->toBeFalse();
@@ -119,9 +123,11 @@ it('lists running and slow queries on a real server, and stops one', function (b
     $this->post("/dblens/server/activity/{$session['id']}/stop", ['confirm' => 1, 'close' => (int) $close])->assertSessionHas('dblens.success');
     expect((int) stream_get_contents($pipes[1]))->toBeLessThan(15);
     proc_close($worker);
+    // The server takes a moment to forget a session that has ended.
+    for ($i = 0; $i < 50 && in_array($session['id'], array_column($monitor->running('server'), 'id'), true); $i++) usleep(100000);
     expect(fn () => $monitor->stop('server', $session['id'], true))->toThrow(RuntimeException::class);
 
-    if ($conn->getDriverName() !== 'pgsql') {
+    if (! in_array($conn->getDriverName(), ['pgsql', 'sqlsrv'], true)) {
         $slow = $monitor->slow('server');
         expect($slow)->not->toBeEmpty()->and($slow[0]['total_ms'])->toBeGreaterThan(0);
         expect(array_column($slow, 'total_ms'))->toBe(collect($slow)->pluck('total_ms')->sortDesc()->values()->all());

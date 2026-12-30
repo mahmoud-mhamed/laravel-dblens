@@ -98,9 +98,10 @@
                 @unless ($read_only) <th class="px-4 py-2"></th> @endunless
             </tr>
         </thead>
-        <tbody>
         @foreach ($columns as $i => $c)
-            <tr class="border-t" x-data="{ editing: false, renaming: false }" x-show="matches(@js($c['name'].' '.$c['type'].' '.($c['comment'] ?? '').' '.($c['key'] ?? '').' '.($c['extra'] ?? '')))">
+        {{-- One body for each column, which its row and its form share. --}}
+        <tbody x-data="{ editing: false, renaming: false }" x-show="matches(@js($c['name'].' '.$c['type'].' '.($c['comment'] ?? '').' '.($c['key'] ?? '').' '.($c['extra'] ?? '')))">
+            <tr class="border-t">
                 <td class="px-4 py-2 text-slate-400 mono">{{ $i + 1 }}</td>
                 <td class="px-4 py-2 mono">
                     <span x-show="!renaming">
@@ -123,8 +124,10 @@
                 <td class="px-4 py-2 text-xs text-slate-500">{{ $c['extra'] ?? '' }}</td>
                 @unless ($read_only)
                     <td class="px-4 py-2 text-right text-xs whitespace-nowrap">
-                        <button type="button" @click="editing = !editing" class="text-sky-600 hover:underline">modify</button>
-                        <span class="text-slate-300 mx-1">·</span>
+                        @unless (\MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c))
+                            <button type="button" @click="editing = !editing" class="text-sky-600 hover:underline">modify</button>
+                            <span class="text-slate-300 mx-1">·</span>
+                        @endunless
                         <button type="button" @click="renaming = !renaming" class="text-slate-600 hover:underline">rename</button>
                         <span class="text-slate-300 mx-1">·</span>
                         <form method="POST" action="{{ route('dblens.column.drop', ['connection' => $connection, 'table' => $table, 'column' => $c['name']]) }}" class="inline"
@@ -155,8 +158,8 @@
                     </td>
                 </tr>
             @endunless
-        @endforeach
         </tbody>
+        @endforeach
     </table>
     </div>
 

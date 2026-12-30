@@ -182,36 +182,33 @@ class QueryRunner
         if ($maxTables > 0 && count($allTables) > $maxTables) {
             $allTables = array_slice($allTables, 0, $maxTables);
         }
-        $results = [];
+        $queries = [];
         foreach ($allTables as $t) {
-            $columns = $driver->columns($t);
-            $textCols = array_values(array_filter($columns, fn ($c) => preg_match('/char|text|enum|json|uuid|uniqueidentifier/i', $c['type']) && ! MaskedColumns::has($c['name'])));
-            if (empty($textCols)) continue;
-            $qt = $driver->quoteIdentifier($t);
-            $parts = [];
-            $bindings = [];
-            foreach ($textCols as $c) {
-                $parts[] = $this->contains($driver, $driver->quoteIdentifier($c['name']), $c['type']);
-                $bindings[] = "%{$term}%";
-            }
-            $where = implode(' OR ', $parts);
-            $find = function () use ($driver, $qt, $where, $bindings, $perTableLimit) {
-                $count = (int) $driver->connection()->scalar("SELECT COUNT(*) as c FROM {$qt} WHERE {$where}", $bindings);
-
-                return [$count, $count === 0 ? [] : $driver->connection()->select("SELECT * FROM {$qt} WHERE {$where}" . $driver->page($perTableLimit), $bindings)];
-            };
-            try {
-                // Whole seconds are all that every database can do.
-                [$count, $sample] = $timeoutMs > 0 ? $driver->withLimits($find, (int) ceil($timeoutMs / 1000), $perTableLimit) : $find();
-                if ($count > 0) {
-                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $sample)];
-                }
-            } catch (\Throwable $e) {
-                // Per-table errors (timeout, permission, weird collation) are
-                // expected at this scale — just skip the table.
-            }
+            $textCols = array_filter($driver->columns($t), fn ($c) => preg_match('/char|text|enum|json|uuid|uniqueidentifier/i', $c['type']) && ! MaskedColumns::has($c['name']));
+            if ($textCols === []) continue;
+            $where = implode(' OR ', array_map(fn ($c) => $this->contains($driver, $driver->quoteIdentifier($c['name']), $c['type']), $textCols));
+            $queries[$t] = ["{$driver->quoteIdentifier($t)} WHERE {$where}", array_fill(0, count($textCols), "%{$term}%")];
         }
-        return $results;
+
+        $search = function () use ($driver, $queries, $perTableLimit) {
+            $results = [];
+            foreach ($queries as $t => [$from, $bindings]) {
+                try {
+                    $count = (int) $driver->connection()->scalar("SELECT COUNT(*) as c FROM {$from}", $bindings);
+                    if ($count === 0) continue;
+                    $sample = $driver->connection()->select("SELECT * FROM {$from}" . $driver->page($perTableLimit), $bindings);
+                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $sample)];
+                } catch (\Throwable $e) {
+                    // Per-table errors (timeout, permission, weird collation) are
+                    // expected at this scale — just skip the table.
+                }
+            }
+
+            return $results;
+        };
+
+        // Whole seconds are all that every database can do.
+        return $timeoutMs > 0 ? $driver->withLimits($search, (int) ceil($timeoutMs / 1000), $perTableLimit) : $search();
     }
 
     /**

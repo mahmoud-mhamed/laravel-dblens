@@ -114,7 +114,8 @@ interface DriverInterface
 
     /**
      * The table's structure as the statements of a SQL dump: `drop` and `create`
-     * go before its rows, `indexes` after them, and `keys` after all tables.
+     * go before its rows, `indexes` after them, and `keys` after all tables. The
+     * last one in `drop` drops the table itself.
      * Null when only its rows can be dumped.
      *
      * @return array{drop:array<int,string>,create:array<int,string>,indexes:array<int,string>,keys:array<int,string>}|null

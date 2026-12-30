@@ -34,7 +34,9 @@ trait CommonDriver
         if ($default === null || ($default === '' && $is !== 'literal')) return null;
         if ($is === 'expression') return $default;
         $isText = preg_match('/char|text|enum|^set|string|json|uuid/i', $def['type']) === 1;
-        if ($is !== 'literal' && preg_match("/^({$keywords})$/i", $default)) return $default;
+        // MySQL 5.7 doesn't say that the current time isn't text.
+        $mayBeKeyword = $is !== 'literal' || preg_match('/^(timestamp|datetime)/i', $def['type']) === 1;
+        if ($mayBeKeyword && preg_match("/^({$keywords})$/i", $default)) return $default;
         if (is_numeric($default) && ! $isText) return $default;
         if (preg_match('/^bit/i', $def['type']) && preg_match("/^b'[01]*'$/i", $default)) return $default;
 

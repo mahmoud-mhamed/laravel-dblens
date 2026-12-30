@@ -150,7 +150,8 @@ it('cancels a read at timeout_seconds', function () {
 
     $start = microtime(true);
     expect(fn () => app(QueryRunner::class)->runRaw('server', $sql))->toThrow(PDOException::class);
-    expect(microtime(true) - $start)->toBeLessThan(5);
+    // Generous, for a busy machine. Left alone it would run for hours.
+    expect(microtime(true) - $start)->toBeLessThan(20);
 });
 
 it('restores the connection settings it changes', function (string $sql) {

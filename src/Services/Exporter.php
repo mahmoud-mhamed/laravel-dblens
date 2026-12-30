@@ -317,7 +317,8 @@ class Exporter
                 'SET FOREIGN_KEY_CHECKS = @DBLENS_FK',
             ],
             'sqlite' => [
-                'PRAGMA foreign_keys = OFF',
+                // The first does nothing inside a transaction, the second nothing outside of one.
+                "PRAGMA foreign_keys = OFF;\nPRAGMA defer_foreign_keys = ON",
                 'PRAGMA foreign_keys = ' . (int) $driver->connection()->scalar('PRAGMA foreign_keys'),
             ],
             default => [null, null],
@@ -349,8 +350,8 @@ class Exporter
                 fwrite($stream, "\n-- ───────── {$table} ─────────\n");
                 $sql = in_array($table, $structure, true) ? $driver->tableSql($table) : null;
                 if ($sql) {
-                    $this->writeStatements($stream, $connection, $sql['drop']);
-                    foreach ($sql['create'] as $statement) fwrite($stream, rtrim($statement, ";\n") . ";\n");
+                    $this->writeStatements($stream, $connection, array_slice($sql['drop'], 0, -1));
+                    foreach ([end($sql['drop']), ...$sql['create']] as $statement) fwrite($stream, rtrim($statement, ";\n") . ";\n");
                     fwrite($stream, "\n");
                     if (isset($triggers[$table])) fwrite($stream, '-- Triggers are left out: ' . implode(', ', $triggers[$table]) . "\n");
                 } elseif (in_array($table, $structure, true)) {
@@ -358,7 +359,7 @@ class Exporter
                 }
                 if (in_array($table, $data, true)) $this->writeSqlRows($stream, $connection, $table, $whereSql, $bindings);
                 if ($sql) {
-                    $this->writeStatements($stream, $connection, $sql['indexes']);
+                    foreach ($sql['indexes'] as $statement) fwrite($stream, "{$statement};\n");
                     array_push($keys, ...$sql['keys']);
                 }
             }
@@ -369,11 +370,11 @@ class Exporter
         });
     }
 
-    /** Statements about other objects, without those that would name a hidden table. */
+    /** Statements that involve other tables, without those that would name a hidden one. */
     private function writeStatements($stream, string $connection, array $statements): void
     {
         foreach ($statements as $sql) {
-            if (! $this->schema->mentionsHidden($connection, $sql)) fwrite($stream, "{$sql};\n");
+            fwrite($stream, $this->schema->mentionsHidden($connection, $sql) ? "-- A statement is left out here, since it names a hidden table.\n" : "{$sql};\n");
         }
     }
 

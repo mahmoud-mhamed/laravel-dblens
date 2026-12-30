@@ -199,3 +199,29 @@ it('splits a file into the same statements whatever the read size', function (bo
     }
     unlink($path);
 })->with(['MySQL' => true, 'others' => false]);
+
+it('restores rows alone whatever their order, and leaves the connection as it was', function () {
+    $on = getenv('DBLENS_TEST_DB_URL') ? 'server' : 'sqlite';
+    $conn = $on === 'server' ? useServer('mysql|mariadb') : DB::connection();
+    $drop = fn () => array_map(fn ($t) => Schema::connection($on)->dropIfExists($t), ['dblens_t_a', 'dblens_t_b']);
+    $drop();
+    Schema::connection($on)->create('dblens_t_b', fn ($t) => $t->id());
+    Schema::connection($on)->create('dblens_t_a', function ($t) { $t->id(); $t->foreignId('b_id')->constrained('dblens_t_b'); });
+    $conn->table('dblens_t_b')->insert(['id' => 1]);
+    $conn->table('dblens_t_a')->insert(['id' => 1, 'b_id' => 1]);
+    $file = tempnam(sys_get_temp_dir(), 'dblens-order-');
+    try {
+        app(MahmoudMhamed\DbLens\Services\Exporter::class)->writeCustom($file, $on, [], ['dblens_t_a', 'dblens_t_b'], 'sql');
+        $conn->table('dblens_t_a')->delete();
+        $conn->table('dblens_t_b')->delete();
+        app(Importer::class)->importSql($on, $file);
+        expect($conn->table('dblens_t_a')->count())->toBe(1);
+
+        file_put_contents($file, 'CREATE TABLE dblens_t_c (id int); DROP TABLE dblens_t_c; ' . ($on === 'server' ? 'SET FOREIGN_KEY_CHECKS = 0, SQL_MODE = \'\';' : 'PRAGMA foreign_keys = OFF;') . ' SELECT * FROM nope;');
+        expect(fn () => app(Importer::class)->importSql($on, $file))->toThrow(RuntimeException::class, 'nope');
+        expect(fn () => $conn->table('dblens_t_a')->insert(['b_id' => 99]))->toThrow(Illuminate\Database\QueryException::class);
+    } finally {
+        unlink($file);
+        $drop();
+    }
+});

@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use Generator;
+use Illuminate\Database\Connection;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use RuntimeException;
 use SplFileObject;
@@ -41,6 +42,7 @@ class Importer
         $useTransaction = $this->fitsInTransaction($path, $conn->getDriverName());
         $executed = 0;
 
+        $restore = $this->sessionSettings($conn);
         if ($useTransaction) $conn->beginTransaction();
         try {
             foreach ($this->statements($path, $escapes) as $offset => $sql) {
@@ -56,9 +58,34 @@ class Importer
                 throw $e;
             }
             throw new RuntimeException("Stopped after {$executed} statement(s), which stay applied: {$e->getMessage()}", 0, $e);
+        } finally {
+            foreach ($restore as $sql) $conn->unprepared($sql);
         }
 
         return ['statements' => $executed, 'executed' => $executed];
+    }
+
+    /**
+     * Statements that put back what dumps change for the time of their import.
+     * One that stops halfway doesn't get to do so, and a queue worker goes on
+     * with the same connection.
+     *
+     * @return array<int,string>
+     */
+    private function sessionSettings(Connection $conn): array
+    {
+        return match ($conn->getDriverName()) {
+            'mysql', 'mariadb' => array_map(
+                function ($name) use ($conn) {
+                    $value = (string) $conn->scalar("SELECT @@SESSION.{$name}");
+
+                    return "SET SESSION {$name} = " . (is_numeric($value) ? $value : $conn->getPdo()->quote($value));
+                },
+                ['foreign_key_checks', 'unique_checks', 'sql_mode', 'time_zone']
+            ),
+            'sqlite' => ['PRAGMA foreign_keys = ' . (int) $conn->scalar('PRAGMA foreign_keys')],
+            default => [],
+        };
     }
 
     protected function fitsInTransaction(string $path, string $driver): bool

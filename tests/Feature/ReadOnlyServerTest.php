@@ -47,10 +47,31 @@ it('refuses a write behind WITH', function () {
     expect($this->conn->table('dblens_ro_posts')->pluck('title')->all())->toBe(['a', 'b']);
 });
 
-it('has the database refuse a write the text check cannot see', function () {
-    expect(fn () => app(QueryRunner::class)->runRaw('server', 'SELECT dblens_ro_wipe()'))
-        ->toThrow(QueryException::class);
+it('has the database refuse a write the text check cannot see', function (string $sql) {
+    $session = fn () => $this->conn->scalar($this->pgsql ? 'SELECT pg_backend_pid()' : 'SELECT CONNECTION_ID()');
+    $before = $session();
+    expect(fn () => app(QueryRunner::class)->runRaw('server', $sql))->toThrow(QueryException::class, $this->pgsql ? 'read-only transaction' : 'READ ONLY transaction');
     expect($this->conn->table('dblens_ro_posts')->count())->toBe(2);
+    // Laravel takes the refusal for a lost connection, and would run it again on a new one.
+    expect($session())->toBe($before);
+})->with(['SELECT dblens_ro_wipe()', 'EXPLAIN ANALYZE SELECT dblens_ro_wipe()']);
+
+it('reads from the replica of a split connection, and leaves both ends as they were', function () {
+    $config = $this->conn->getConfig();
+    $host = ['host' => $config['host']];
+    config(['database.connections.split' => ['read' => $host, 'write' => $host, 'sticky' => true] + Illuminate\Support\Arr::except($config, ['url', 'name', 'host'])]);
+    $split = DB::connection('split');
+    $id = $this->pgsql ? 'pg_backend_pid()' : 'CONNECTION_ID()';
+    $ids = fn () => [$split->selectOne("SELECT {$id} AS id")->id, $split->selectOne("SELECT {$id} AS id", [], false)->id];
+    [$read, $write] = $before = $ids();
+    expect($read)->not->toBe($write);
+
+    expect(app(QueryRunner::class)->runRaw('split', "SELECT {$id} AS id")['rows'][0]['id'])->toBe($read);
+    expect(fn () => app(QueryRunner::class)->runRaw('split', 'SELECT dblens_ro_wipe()'))->toThrow(QueryException::class);
+    expect($ids())->toBe($before)->and($split->transactionLevel())->toBe(0);
+    expect($split->table('dblens_ro_posts')->insert(['title' => 'c']))->toBeTrue();
+    expect($this->conn->table('dblens_ro_posts')->count())->toBe(3);
+    DB::purge('split');
 });
 
 it('leaves the connection writable, with no transaction open', function () {

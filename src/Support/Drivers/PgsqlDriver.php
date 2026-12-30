@@ -22,7 +22,7 @@ class PgsqlDriver implements DriverInterface
 
     public function readOnly(callable $callback, bool $explainsWrite = false): mixed
     {
-        return $this->inReadOnlyTransaction($callback, 'BEGIN READ ONLY', 'SET TRANSACTION READ ONLY');
+        return $this->inReadOnlyTransaction($callback, inside: 'SET TRANSACTION READ ONLY');
     }
 
     public function stream(string $sql, array $bindings = []): Generator

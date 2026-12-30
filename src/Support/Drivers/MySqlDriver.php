@@ -23,10 +23,7 @@ class MySqlDriver implements DriverInterface
         // MySQL can't make an open transaction read-only, so inside one the
         // savepoint rollback is what undoes a write. It also refuses to EXPLAIN
         // a write in a read-only transaction, so that relies on the rollback too.
-        return $this->inReadOnlyTransaction(
-            $callback,
-            $explainsWrite ? 'START TRANSACTION' : 'START TRANSACTION READ ONLY',
-        );
+        return $this->inReadOnlyTransaction($callback, before: $explainsWrite ? null : 'SET TRANSACTION READ ONLY');
     }
 
     public function stream(string $sql, array $bindings = []): Generator

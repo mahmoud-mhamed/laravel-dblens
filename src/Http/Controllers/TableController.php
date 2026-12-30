@@ -176,7 +176,11 @@ class TableController extends Controller
             abort(422, 'Confirmation required.');
         }
 
-        $cm->driver($connection)->dropForeignKey($table, $fk);
+        try {
+            $cm->driver($connection)->dropForeignKey($table, $fk);
+        } catch (\Throwable $e) {
+            return back()->with('dblens.error', $e->getMessage());
+        }
         app(\MahmoudMhamed\DbLens\Services\ActivityLogger::class)->log(
             'schema_fk_dropped',
             "Dropped FK {$fk} from {$table}",

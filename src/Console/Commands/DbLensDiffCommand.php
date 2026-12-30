@@ -64,7 +64,7 @@ class DbLensDiffCommand extends Command
             $dir = rtrim((string) ($this->option('path') ?: database_path('migrations')), '/');
             if (! is_dir($dir)) mkdir($dir, 0755, true);
             $path = "{$dir}/" . date('Y_m_d_His') . '_match_' . ($other ?: "{$connection}_database") . '.php';
-            file_put_contents($path, (new MigrationWriter($cm->driver($connection)->name() === 'mysql'))->forDiff($diff));
+            file_put_contents($path, MigrationWriter::for($cm->driver($connection))->forDiff($diff));
             $this->info("✓ {$path}");
             if (! $other) $this->line("  [{$connection}] already looks like this. Running it there would fail: add it to the migrations table instead.");
         }

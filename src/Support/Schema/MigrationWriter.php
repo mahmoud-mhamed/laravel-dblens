@@ -2,17 +2,25 @@
 
 namespace MahmoudMhamed\DbLens\Support\Schema;
 
+use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
+
 /** Writes Laravel migrations from SchemaSnapshot tables and SchemaDiff changes. */
 final class MigrationWriter
 {
-    public function __construct(private readonly bool $mysql) {}
+    /** @param  string  $prefix  the connection's, which Laravel puts before the names in a migration */
+    public function __construct(private readonly bool $mysql, private readonly string $prefix = '') {}
+
+    public static function for(DriverInterface $driver): self
+    {
+        return new self($driver->name() === 'mysql', (string) $driver->connection()->getTablePrefix());
+    }
 
     /** A migration that creates one table. */
     public function forTable(string $name, array $table): string
     {
         return $this->file(
             $this->createTable($name, $table, withForeignKeys: true),
-            ["Schema::dropIfExists({$this->q($name)});"]
+            ["Schema::dropIfExists({$this->table($name)});"]
         );
     }
 
@@ -27,7 +35,7 @@ final class MigrationWriter
         [$tables, $later] = $this->inOrder($diff->create);
         foreach ($tables as $name => $table) {
             array_push($up, ...$this->createTable($name, $table, withForeignKeys: ! in_array($name, $later, true)), ...['']);
-            array_unshift($down, "Schema::dropIfExists({$this->q($name)});");
+            array_unshift($down, "Schema::dropIfExists({$this->table($name)});");
         }
         foreach ($later as $name) {
             $foreignKeys = array_values($tables[$name]['foreign_keys']);
@@ -66,7 +74,7 @@ final class MigrationWriter
             );
             array_push($removals, ...$this->alterTable($name, $drops));
         }
-        foreach ($diff->drop as $name => $table) $removals[] = "Schema::dropIfExists({$this->q($name)});";
+        foreach ($diff->drop as $name => $table) $removals[] = "Schema::dropIfExists({$this->table($name)});";
 
         array_push($up, ...$keys);
         if ($removals !== []) {
@@ -119,12 +127,12 @@ final class MigrationWriter
         foreach ($table['indexes'] as $index) $lines[] = $this->index($index);
         if ($withForeignKeys) foreach ($table['foreign_keys'] as $fk) $lines[] = $this->foreignKey($fk);
 
-        return ["Schema::create({$this->q($name)}, function (Blueprint \$table) {", ...array_map(fn ($l) => "    {$l}", $lines), '});'];
+        return ["Schema::create({$this->table($name)}, function (Blueprint \$table) {", ...array_map(fn ($l) => "    {$l}", $lines), '});'];
     }
 
     private function alterTable(string $name, array $lines): array
     {
-        return $lines === [] ? [] : ["Schema::table({$this->q($name)}, function (Blueprint \$table) {", ...array_map(fn ($l) => "    {$l}", $lines), '});', ''];
+        return $lines === [] ? [] : ["Schema::table({$this->table($name)}, function (Blueprint \$table) {", ...array_map(fn ($l) => "    {$l}", $lines), '});', ''];
     }
 
     private function index(array $index): string
@@ -139,7 +147,7 @@ final class MigrationWriter
         // SQLite doesn't name its keys; let Laravel do it.
         $name = preg_match('/^fk_\d+$/', $fk['name']) ? '' : ", {$this->q($fk['name'])}";
 
-        return "\$table->foreign({$this->q($fk['column'])}{$name})->references({$this->q($fk['foreign_column'])})->on({$this->q($fk['foreign_table'])})"
+        return "\$table->foreign({$this->q($fk['column'])}{$name})->references({$this->q($fk['foreign_column'])})->on({$this->table($fk['foreign_table'])})"
             . ($fk['on_delete'] ? "->onDelete({$this->q(strtolower($fk['on_delete']))})" : '')
             . ($fk['on_update'] ? "->onUpdate({$this->q(strtolower($fk['on_update']))})" : '') . ';';
     }
@@ -173,7 +181,8 @@ final class MigrationWriter
 
         if (isset($ints[$base]) && $c['auto']) {
             $big = $ints[$base] === 'big' || ! $this->mysql;
-            if ($big && $c['name'] === 'id' && ($unsigned || ! $this->mysql)) return "\$table->id();";
+            // With a suffix this column is being changed, or has a place of its own.
+            if ($suffix === '' && $big && $c['name'] === 'id' && ($unsigned || ! $this->mysql)) return "\$table->id();";
             $method = $unsigned || ! $this->mysql ? lcfirst(($big ? 'big' : $ints[$base]) . 'Increments') : null;
             $call = $method ? "{$method}({$name})" : lcfirst("{$ints[$base]}Integer") . "({$name}, true)";
         } elseif ($type === 'tinyint(1)' || $base === 'bool' || $base === 'boolean') {
@@ -253,6 +262,11 @@ final class MigrationWriter
     private function list(array $items): string
     {
         return '[' . implode(', ', array_map($this->q(...), $items)) . ']';
+    }
+
+    private function table(string $name): string
+    {
+        return $this->q($this->prefix !== '' && str_starts_with($name, $this->prefix) ? substr($name, strlen($this->prefix)) : $name);
     }
 
     private function q(string $value): string

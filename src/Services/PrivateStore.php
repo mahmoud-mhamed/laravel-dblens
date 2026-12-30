@@ -6,6 +6,7 @@ use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Storage;
 use MahmoudMhamed\DbLens\Support\CurrentUser;
+use RuntimeException;
 
 /**
  * Small encrypted files on the app's own disk, for data the database being
@@ -40,7 +41,10 @@ class PrivateStore
 
     public function put(string $path, array $data): void
     {
-        $this->disk()->put($path, Crypt::encrypt($data));
+        // Disks return false instead of throwing, unless they are set to `throw`.
+        if (! $this->disk()->put($path, Crypt::encrypt($data))) {
+            throw new RuntimeException('DbLens could not write to its storage disk.');
+        }
     }
 
     /** Null when the file is missing, or was written with another APP_KEY. */

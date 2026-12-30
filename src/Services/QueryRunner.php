@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Request;
 use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Row;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
 use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
@@ -72,7 +73,7 @@ class QueryRunner
         $offset = ($page - 1) * $perPage;
         $sql = "SELECT * FROM {$qt}{$whereSql}{$orderSql} LIMIT {$perPage} OFFSET {$offset}";
         $rows = $conn->select($sql, $bindings);
-        $rows = array_map(fn ($r) => MaskedColumns::row((array) $r), $rows);
+        $rows = array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $rows);
 
         $paginator = new LengthAwarePaginator(
             $rows, $total, $perPage, $page,
@@ -163,7 +164,7 @@ class QueryRunner
         [$where, $bindings] = PkClause::build($driver, $pkValues);
         $sql = "SELECT * FROM {$qt} WHERE {$where} LIMIT 1";
         $row = $driver->connection()->selectOne($sql, $bindings);
-        return $row ? MaskedColumns::row((array) $row) : null;
+        return $row ? MaskedColumns::row(Row::from($row)) : null;
     }
 
     /**
@@ -201,7 +202,7 @@ class QueryRunner
                 $count = (int) ($driver->connection()->selectOne($countSql, $bindings)->c ?? 0);
                 if ($count > 0) {
                     $sample = $driver->connection()->select($sampleSql, $bindings);
-                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row((array) $r), $sample)];
+                    $results[$t] = ['matches' => $count, 'sample' => array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $sample)];
                 }
             } catch (\Throwable $e) {
                 // Per-table errors (timeout, permission, weird collation) are

@@ -6,6 +6,7 @@ use Generator;
 use Illuminate\Database\Connection;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\RunsInReadOnlyTransaction;
 use MahmoudMhamed\DbLens\Support\Drivers\Concerns\StreamsRows;
+use MahmoudMhamed\DbLens\Support\Row;
 use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 
 class PgsqlDriver implements DriverInterface
@@ -37,7 +38,7 @@ class PgsqlDriver implements DriverInterface
         $this->conn->getReadPdo()->exec('DECLARE dblens_rows NO SCROLL CURSOR FOR ' . $sql);
         do {
             $batch = $this->conn->select('FETCH FORWARD 500 FROM dblens_rows');
-            foreach ($batch as $row) yield (array) $row;
+            foreach ($batch as $row) yield Row::from($row);
         } while ($batch !== []);
         $this->conn->getReadPdo()->exec('CLOSE dblens_rows');
     }
@@ -132,7 +133,9 @@ class PgsqlDriver implements DriverInterface
                                       WHEN udt_name = 'numeric' AND numeric_precision IS NOT NULL THEN '('||numeric_precision||','||numeric_scale||')'
                                       ELSE '' END) as type,
                     is_nullable as nullable, column_default as \"default\",
-                    NULL as key, NULL as extra,
+                    NULL as key,
+                    CASE WHEN is_generated = 'ALWAYS' THEN 'STORED GENERATED'
+                         WHEN is_identity = 'YES' OR column_default LIKE 'nextval(%' THEN 'auto_increment' END as extra,
                     col_description((table_schema||'.'||table_name)::regclass, ordinal_position) as comment
              FROM information_schema.columns
              WHERE table_schema = ? AND table_name = ?

@@ -3,6 +3,8 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use MahmoudMhamed\DbLens\Support\Drivers\DriverInterface;
+use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Sql\ReadOnlyGuard;
 use RuntimeException;
 
 /**
@@ -210,9 +212,16 @@ class ServerMonitor
         return array_map(fn ($r) => ['table' => (string) $r->table, 'name' => (string) $r->name], $rows);
     }
 
-    /** A statement's text, unless it names a hidden table. */
+    /**
+     * A statement's text, unless it names a hidden table. Without its values
+     * when it names a masked column, or is an INSERT, which needn't name any.
+     */
     private function shown(string $connection, ?string $query): ?string
     {
-        return $query !== null && $this->schema->mentionsHidden($connection, $query) ? '(uses a hidden table)' : $query;
+        if ($query === null) return null;
+        if ($this->schema->mentionsHidden($connection, $query)) return '(uses a hidden table)';
+        if (! MaskedColumns::mayBeIn($query)) return $query;
+
+        return ReadOnlyGuard::withoutValues($query, $this->cm->driver($connection)->name()) ?? '(uses a masked column)';
     }
 }

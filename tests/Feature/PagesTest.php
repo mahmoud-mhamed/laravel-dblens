@@ -180,3 +180,7 @@ it('paginates with its own view, whatever the host app uses', function () {
         ->assertSee('aria-current="page"', false)->assertSee('rel="next"', false)->assertSee('per_page=10&amp;page=3', false)
         ->assertDontSee('page-item');
 });
+
+it('says why a foreign key could not be dropped', function () {
+    $this->delete('/dblens/sqlite/t/users/fk/any', ['confirm' => 1])->assertRedirect()->assertSessionHas('dblens.error', fn ($e) => str_contains($e, 'SQLite'));
+});

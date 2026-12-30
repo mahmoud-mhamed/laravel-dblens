@@ -81,6 +81,17 @@ class ReadOnlyGuard
     }
 
     /**
+     * The statement with a `?` for every string and number, and without
+     * comments. Text the server cut short is fine. Null when it can't be read.
+     */
+    public static function withoutValues(string $sql, string $driver): ?string
+    {
+        $code = self::code($sql, $driver, forDisplay: true);
+
+        return $code === null ? null : trim(preg_replace('/(?<![\w$\x80-\xff])(?:0x[0-9a-f]+|\d+(?:\.\d+)?(?:e[+-]?\d+)?)(?![\w$\x80-\xff])/i', '?', $code));
+    }
+
+    /**
      * Does the statement contain a write verb outside quotes and comments?
      * Covers `WITH … DELETE`, data-modifying CTEs and `SELECT … INTO`.
      */
@@ -126,8 +137,11 @@ class ReadOnlyGuard
     /**
      * The statement with comments removed and quoted text blanked out, using
      * the driver's own quoting rules. Null when it can't be read reliably.
+     *
+     * @param  bool  $forDisplay  keep quoted names, show strings as `?`, and take
+     *         a statement that ends inside a quote or comment as cut short
      */
-    private static function code(string $sql, string $driver): ?string
+    private static function code(string $sql, string $driver, bool $forDisplay = false): ?string
     {
         // Databases disagree on whether these end a comment or the statement.
         if (preg_match('/\0|\r(?!\n)/', $sql)) return null;
@@ -135,6 +149,7 @@ class ReadOnlyGuard
         $out = '';
         $len = strlen($sql);
         $mysql = $driver === 'mysql';
+        $string = $forDisplay ? '?' : self::STRING;
 
         for ($i = 0; $i < $len;) {
             $ch = $sql[$i];
@@ -152,7 +167,7 @@ class ReadOnlyGuard
                 // MySQL executes the content of /*! … */ (and MariaDB /*M! … */).
                 if ($mysql && preg_match('/\G\/\*M?!/', $sql, $m, 0, $i)) return null;
                 $end = self::blockCommentEnd($sql, $i, in_array($driver, ['pgsql', 'sqlsrv'], true));
-                if ($end === null) return null;
+                if ($end === null) return $forDisplay ? $out . '…' : null;
                 $i = $end;
                 $out .= ' ';
                 continue;
@@ -162,9 +177,9 @@ class ReadOnlyGuard
                 && ! preg_match('/[\w$\x80-\xff]/', substr($out, -1))
                 && preg_match('/\G\$(?:[a-z_\x80-\xff][\w\x80-\xff]*)?\$/i', $sql, $m, 0, $i)) {
                 $end = strpos($sql, $m[0], $i + strlen($m[0]));
-                if ($end === false) return null;
+                if ($end === false) return $forDisplay ? "{$out}?…" : null;
                 $i = $end + strlen($m[0]);
-                $out .= self::STRING;
+                $out .= $string;
                 continue;
             }
 
@@ -183,9 +198,11 @@ class ReadOnlyGuard
             $escapes = ($mysql && $ch !== '`')
                 || ($driver === 'pgsql' && $ch === "'" && preg_match('/(?:^|[^\w$\x80-\xff])E$/i', substr($out, -2)));
             $end = self::quoteEnd($sql, $i + 1, $close, $escapes);
-            if ($end === null) return null;
+            // In MySQL "…" is a string too.
+            $isString = $ch === "'" || ($forDisplay && $mysql && $ch === '"');
+            if ($end === null) return $forDisplay ? $out . ($isString ? '?' : '') . '…' : null;
+            $out .= $isString ? $string : ($forDisplay ? substr($sql, $i, $end - $i) : self::IDENTIFIER);
             $i = $end;
-            $out .= $ch === "'" ? self::STRING : self::IDENTIFIER;
         }
 
         return $out;

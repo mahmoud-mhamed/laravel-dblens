@@ -2,11 +2,14 @@
 
 namespace MahmoudMhamed\DbLens\Services;
 
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Str;
 use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use MahmoudMhamed\DbLens\Support\CurrentUser;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Row;
+use MahmoudMhamed\DbLens\Support\Sql\Literal;
 use RuntimeException;
 
 /**
@@ -71,14 +74,6 @@ class ChangeJournal
     public function record(string $table, array $pk, array $before, ?array $after): void
     {
         if (! $this->isRecording()) return;
-        foreach ($before as $value) {
-            // PostgreSQL returns binary columns as streams.
-            if (is_resource($value)) {
-                $this->giveUp('it holds binary data');
-
-                return;
-            }
-        }
         if (count($this->open['rows']) >= (int) config('dblens.undo.max_rows', 500)) {
             $this->giveUp('it touched more than ' . (int) config('dblens.undo.max_rows', 500) . ' rows');
 
@@ -173,14 +168,18 @@ class ChangeJournal
         if (array_filter($info['tables'], $access->hides(...))) throw new RuntimeException('This change is no longer available to undo.');
 
         $conn = $this->cm->connection($connection);
-        $conn->transaction(function () use ($conn, $connection, $rows) {
+        $conn->transaction(function () use ($connection, $rows) {
             // Backwards: a cascading delete removed the referencing rows first.
             foreach (array_reverse($rows) as $row) {
-                $row['after'] === null ? $this->restoreDeleted($conn, $connection, $row) : $this->restoreUpdated($conn, $row);
+                $row['after'] === null ? $this->restoreDeleted($connection, $row) : $this->restoreUpdated($connection, $row);
             }
         });
 
-        $this->store->put("{$folder}/{$id}.info", ['undone_at' => now()->toIso8601String()] + $info);
+        try {
+            $this->store->put("{$folder}/{$id}.info", ['undone_at' => now()->toIso8601String()] + $info);
+        } catch (\Throwable $e) {
+            report($e); // The rows are back; undoing them again is refused, since they changed.
+        }
         $this->logger->log('row_restored', 'Undid a change to ' . count($rows) . " row(s) of {$info['table']}", [
             'connection' => $connection, 'table' => $info['table'], 'count' => count($rows), 'change' => $id,
         ]);
@@ -188,28 +187,38 @@ class ChangeJournal
         return count($rows);
     }
 
-    private function restoreUpdated($conn, array $row): void
+    private function restoreUpdated(string $connection, array $row): void
     {
-        $current = $conn->table($row['table'])->where($row['pk'])->lockForUpdate()->first();
+        $current = $this->cm->table($connection, $row['table'])->where($row['pk'])->lockForUpdate()->first();
         if (! $current) throw new RuntimeException($this->describe($row) . ' no longer exists. Nothing was changed.');
+        $current = Row::from($current);
         foreach ($row['after'] as $column => $value) {
-            if (! $this->same(((array) $current)[$column] ?? null, $value)) {
+            if (! $this->same($current[$column] ?? null, $value)) {
                 throw new RuntimeException($this->describe($row) . " was changed again since ([{$column}]). Nothing was changed.");
             }
         }
-        $conn->table($row['table'])->where($row['pk'])->update($row['before']);
+        $this->cm->table($connection, $row['table'])->where($row['pk'])->update($this->writable($connection, $row['table'], $row['before']));
     }
 
-    private function restoreDeleted($conn, string $connection, array $row): void
+    private function restoreDeleted(string $connection, array $row): void
     {
-        if ($row['pk'] !== [] && $conn->table($row['table'])->where($row['pk'])->exists()) {
+        if ($row['pk'] !== [] && $this->cm->table($connection, $row['table'])->where($row['pk'])->exists()) {
             throw new RuntimeException($this->describe($row) . ' exists again. Nothing was changed.');
         }
-        $generated = array_column(array_filter(
-            $this->schema->columns($connection, $row['table']),
-            fn ($c) => preg_match('/(STORED|VIRTUAL) GENERATED/i', (string) ($c['extra'] ?? ''))
-        ), 'name');
-        $conn->table($row['table'])->insert(array_diff_key($row['before'], array_flip($generated)));
+        $values = array_diff_key($row['before'], array_flip($this->schema->generatedColumns($connection, $row['table'])));
+        $this->cm->table($connection, $row['table'])->insert($this->writable($connection, $row['table'], $values));
+    }
+
+    /** PostgreSQL takes binary values only when written as such. */
+    private function writable(string $connection, string $table, array $values): array
+    {
+        $driver = $this->cm->driver($connection);
+        if ($driver->name() !== 'pgsql') return $values;
+        foreach ($this->schema->columns($connection, $table) as $c) {
+            if ($c['type'] === 'bytea' && isset($values[$c['name']])) $values[$c['name']] = new Expression(Literal::of($driver, $values[$c['name']], 'bytea'));
+        }
+
+        return $values;
     }
 
     private function same(mixed $a, mixed $b): bool

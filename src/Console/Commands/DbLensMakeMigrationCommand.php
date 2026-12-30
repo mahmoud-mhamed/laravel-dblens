@@ -3,6 +3,7 @@
 namespace MahmoudMhamed\DbLens\Console\Commands;
 
 use Illuminate\Console\Command;
+use MahmoudMhamed\DbLens\Console\Concerns\GeneratesFromTable;
 use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Services\SchemaSnapshot;
@@ -10,11 +11,12 @@ use MahmoudMhamed\DbLens\Support\Schema\MigrationWriter;
 
 class DbLensMakeMigrationCommand extends Command
 {
+    use GeneratesFromTable;
+
     protected $signature = 'dblens:make-migration
         {table : Table name to reverse-engineer}
         {--connection= : Connection name (defaults to config dblens.connections[0] or db default)}
-        {--path= : Output directory (defaults to database/migrations)}
-        {--with-data : Also generate a data dump migration (small tables only)}';
+        {--path= : Output directory (defaults to database/migrations)}';
 
     protected $description = 'Generate a Laravel migration file from an existing table';
 
@@ -29,11 +31,11 @@ class DbLensMakeMigrationCommand extends Command
         }
 
         $structure = $snapshot->take($connection, includeHidden: true)[$table];
-        $stub = (new MigrationWriter($cm->driver($connection)->name() === 'mysql'))->forTable($table, $structure);
+        $stub = MigrationWriter::for($cm->driver($connection))->forTable($table, $structure);
         $path = (string) ($this->option('path') ?: database_path('migrations'));
         if (! is_dir($path)) mkdir($path, 0755, true);
 
-        $filename = date('Y_m_d_His')."_create_{$table}_table.php";
+        $filename = date('Y_m_d_His')."_create_{$this->withoutPrefix($table, $connection)}_table.php";
         $full = rtrim($path, '/').'/'.$filename;
         file_put_contents($full, $stub);
 

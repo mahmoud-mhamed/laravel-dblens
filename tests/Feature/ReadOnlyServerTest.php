@@ -22,7 +22,7 @@ beforeEach(function () {
     // A write no text check can see: SELECT calling a function that deletes.
     $this->conn->unprepared('DROP FUNCTION IF EXISTS dblens_ro_wipe');
     $this->conn->unprepared($this->pgsql
-        ? 'CREATE FUNCTION dblens_ro_wipe() RETURNS int LANGUAGE plpgsql AS $$ BEGIN DELETE FROM dblens_ro_posts; RETURN 1; END $$'
+        ? 'CREATE FUNCTION dblens_ro_wipe() RETURNS bigint LANGUAGE sql AS $$ DELETE FROM dblens_ro_posts RETURNING id $$'
         : 'CREATE FUNCTION dblens_ro_wipe() RETURNS int DETERMINISTIC MODIFIES SQL DATA BEGIN DELETE FROM dblens_ro_posts; RETURN 1; END');
 });
 

@@ -47,7 +47,7 @@ class ServerController extends Controller
             try {
                 $diff = new SchemaDiff($snapshot->take($connection), $snapshot->take($with));
                 $data['lines'] = $diff->lines();
-                if (! $diff->isEmpty()) $data['migration'] = (new MigrationWriter($driver === 'mysql'))->forDiff($diff);
+                if (! $diff->isEmpty()) $data['migration'] = MigrationWriter::for($this->cm->driver($connection))->forDiff($diff);
             } catch (\Throwable $e) {
                 $data['error'] = $e->getMessage();
             }

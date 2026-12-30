@@ -39,7 +39,7 @@ final class SchemaDiff
             ];
             foreach (array_intersect_key($new['columns'], $old['columns']) as $name => $column) {
                 $what = [];
-                foreach (['type', 'nullable', 'default', 'auto', 'on_update', 'generated'] as $key) {
+                foreach (['type', 'nullable', 'default_key', 'auto', 'on_update', 'generated'] as $key) {
                     if ($column[$key] !== $old['columns'][$name][$key]) $what[] = $key;
                 }
                 if ($what !== []) $change['change_columns'][$name] = ['from' => $old['columns'][$name], 'to' => $column, 'what' => $what];

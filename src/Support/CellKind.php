@@ -2,6 +2,8 @@
 
 namespace MahmoudMhamed\DbLens\Support;
 
+use MahmoudMhamed\DbLens\Services\SchemaInspector;
+
 /** Which input the inline editor uses for a column. */
 final class CellKind
 {
@@ -9,7 +11,7 @@ final class CellKind
      * @param  array{name:string,type:string,nullable:bool}  $column
      * @param  ?array  $foreignKey  the column's foreign key
      * @param  ?array  $cases  cases of the PHP enum the model casts it to
-     * @return array{name:string,kind:string,nullable:bool,masked:bool,options:array}
+     * @return array{name:string,kind:string,nullable:bool,masked:bool,computed:bool,options:array}
      */
     public static function describe(array $column, ?array $foreignKey, ?array $cases): array
     {
@@ -43,6 +45,6 @@ final class CellKind
             }
         }
 
-        return ['name' => $column['name'], 'kind' => $kind, 'nullable' => (bool) $column['nullable'], 'masked' => $masked, 'options' => $options];
+        return ['name' => $column['name'], 'kind' => $kind, 'nullable' => (bool) $column['nullable'], 'masked' => $masked, 'computed' => SchemaInspector::isGenerated($column), 'options' => $options];
     }
 }

@@ -29,7 +29,9 @@
             @php
                 $name = $c['name'];
                 $type = strtolower($c['type']);
-                $old = old("row.{$name}", $row[$name] ?? ($isEdit ? null : $c['default']));
+                $isBinary = \MahmoudMhamed\DbLens\Support\Row::isBinary($row[$name] ?? null);
+                $old = $isBinary ? null : old("row.{$name}", $row[$name] ?? ($isEdit ? null : $c['default']));
+                $isComputed = \MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c);
                 $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
                 $isPk = in_array($name, $primary_key, true);
                 $keepsMasked = $isEdit && \MahmoudMhamed\DbLens\Support\MaskedColumns::has($name);
@@ -59,6 +61,11 @@
                 <div class="col-span-9">
                     @if ($isAutoInc && ! $isEdit)
                         <input type="text" disabled placeholder="(auto)" class="{{ $inputClass }} bg-slate-50 text-slate-400">
+                    @elseif ($isComputed)
+                        <input type="text" disabled value="{{ $isBinary ? '' : $old }}" placeholder="(computed by the database)" title="Computed by the database" class="{{ $inputClass }} bg-slate-50 text-slate-400">
+                    @elseif ($isBinary)
+                        {{-- Without a name, so that saving leaves it as it is. --}}
+                        <input type="text" disabled value="{{ \MahmoudMhamed\DbLens\Support\Row::shown($row[$name]) }} — not edited here" class="{{ $inputClass }} bg-slate-50 text-slate-400">
                     @elseif ($keepsMasked)
                         <input type="text" name="row[{{ $name }}]" value="" autocomplete="off" class="{{ $inputClass }}"
                                placeholder="{{ ($row[$name] ?? null) === null ? 'NULL' : 'hidden' }} — leave empty to keep it">

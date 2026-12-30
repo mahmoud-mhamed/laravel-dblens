@@ -5,7 +5,7 @@
         'update' => 'Edited', 'delete' => 'Deleted', 'bulk_update' => 'Bulk edit',
         'bulk_delete' => 'Bulk delete', 'bulk_soft_delete' => 'Soft-deleted',
     ];
-    $text = fn ($v) => $v === null ? 'NULL' : \Illuminate\Support\Str::limit(is_scalar($v) ? (string) $v : json_encode($v), 80);
+    $text = fn ($v) => $v === null ? 'NULL' : \Illuminate\Support\Str::limit(is_scalar($v) ? (string) \MahmoudMhamed\DbLens\Support\Row::shown($v) : json_encode($v), 80);
 @endphp
 
 @section('content')

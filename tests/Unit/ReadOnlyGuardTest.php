@@ -71,3 +71,17 @@ it('refuses writes', function (string $driver, string $sql) {
     ['sqlsrv', "SELECT 1 EXEC('DELETE FROM posts')"],
     ['sqlsrv', 'SHOW whatever'],
 ]);
+
+it('shows a statement without its values', function (string $driver, string $sql, ?string $shown) {
+    expect(ReadOnlyGuard::withoutValues($sql, $driver))->toBe($shown);
+})->with([
+    ['mysql', "UPDATE `users2` SET `api_token` = 'it\\'s; --' WHERE id = 5 AND x > -1.5e3", 'UPDATE `users2` SET `api_token` = ? WHERE id = ? AND x > -?'],
+    ['mysql', 'UPDATE users SET api_token = "a\'b", c = 0xAB12 # it\'s me', 'UPDATE users SET api_token = ?, c = ?'],
+    ['mysql', "/* it's */ SET PASSWORD = 'secret'", 'SET PASSWORD = ?'],
+    ['mysql', "UPDATE users SET api_token = 'cut sho", 'UPDATE users SET api_token = ?…'],
+    ['mysql', "UPDATE users /* cut 'sho", 'UPDATE users …'],
+    ['mysql', "UPDATE users SET a = 1 /*! , api_token = 'x' */", null],
+    ['pgsql', 'update "users" set "api_token" = \'a\\\', b = E\'it\\\'s\', c = $$x\'y$$, d = $1', 'update "users" set "api_token" = ?, b = E?, c = ?, d = $1'],
+    ['pgsql', 'select "users"."pass', 'select "users".…'],
+    ['sqlsrv', "UPDATE [users] SET [api_token] = N'x''y' WHERE id = 7", 'UPDATE [users] SET [api_token] = N? WHERE id = ?'],
+]);

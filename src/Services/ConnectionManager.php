@@ -3,6 +3,8 @@
 namespace MahmoudMhamed\DbLens\Services;
 
 use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Support\ConfigurationUrlParser;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -53,6 +55,17 @@ class ConnectionManager
     {
         $this->assertAllowed($name);
         return DB::connection($name);
+    }
+
+    /**
+     * A query on a table, by the name the database lists it under. That name has
+     * the connection's prefix already, so the builder mustn't add it again.
+     */
+    public function table(string $connection, string $table): Builder
+    {
+        $driver = $this->driver($connection);
+
+        return $driver->connection()->query()->from(new Expression($driver->quoteIdentifier($table)));
     }
 
     /** A connection's settings, with a `url` taken apart. Doesn't connect. */

@@ -97,6 +97,23 @@ class SchemaInspector
         return $this->remember("cols:{$connection}:{$table}", fn () => $this->cm->driver($connection)->columns($table));
     }
 
+    /** @return array<int,string> columns the database computes, which can't be written */
+    public function generatedColumns(string $connection, string $table): array
+    {
+        return array_column(array_filter($this->columns($connection, $table), self::isGenerated(...)), 'name');
+    }
+
+    /** @return array<int,array<string,mixed>> the columns without those */
+    public function writableColumns(string $connection, string $table): array
+    {
+        return array_values(array_filter($this->columns($connection, $table), fn ($c) => ! self::isGenerated($c)));
+    }
+
+    public static function isGenerated(array $column): bool
+    {
+        return preg_match('/(STORED|VIRTUAL) GENERATED/i', (string) ($column['extra'] ?? '')) === 1;
+    }
+
     public function indexes(string $connection, string $table): array
     {
         return $this->remember("idx:{$connection}:{$table}", fn () => $this->cm->driver($connection)->indexes($table));

@@ -31,7 +31,7 @@ class DbLensMakeModelCommand extends Command
         $pk = $schema->primaryKey($connection, $table);
         $colNames = array_map(fn ($c) => $c['name'], $columns);
 
-        $class = $this->modelName($table);
+        $class = $this->modelName($this->withoutPrefix($table, $connection));
         $namespace = trim((string) $this->option('namespace'), '\\');
 
         $fillable = $this->fillableColumns($columns, $pk);
@@ -39,7 +39,7 @@ class DbLensMakeModelCommand extends Command
         $hasTimestamps = in_array('created_at', $colNames, true) && in_array('updated_at', $colNames, true);
         $hasSoftDeletes = in_array('deleted_at', $colNames, true);
 
-        $body = $this->classBody($table, $class, $pk, $columns, $fillable, $casts, $hasTimestamps, $hasSoftDeletes);
+        $body = $this->classBody($this->withoutPrefix($table, $connection), $class, $pk, $columns, $fillable, $casts, $hasTimestamps, $hasSoftDeletes);
 
         $uses = ["use Illuminate\\Database\\Eloquent\\Factories\\HasFactory;", 'use Illuminate\\Database\\Eloquent\\Model;'];
         if ($hasSoftDeletes) $uses[] = 'use Illuminate\\Database\\Eloquent\\SoftDeletes;';

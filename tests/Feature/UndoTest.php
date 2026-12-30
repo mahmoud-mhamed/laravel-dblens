@@ -117,3 +117,77 @@ it('keeps to its limits, and can be turned off', function () {
     $this->editor->update($this->on, 'dblens_u_users', ['id' => 1], ['name' => 'd']);
     expect($this->journal->recent($this->on))->toHaveCount(2);
 });
+
+it('works on a connection with a table prefix', function () {
+    $this->db->setTablePrefix('dblens_');
+    $row = ['id' => 1];
+
+    $this->editor->update($this->on, 'dblens_u_users', $row, ['name' => 'x']);
+    $this->editor->delete($this->on, 'dblens_u_users', $row, 'cascade');
+    expect($this->db->table('u_users')->pluck('id')->all())->toBe([2])->and($this->db->table('u_posts')->count())->toBe(0);
+    $changes = $this->journal->recent($this->on);
+    expect($this->journal->undo($this->on, $changes[0]['id']))->toBe(5);
+    $this->journal->undo($this->on, $changes[1]['id']);
+
+    $this->db->setTablePrefix('');
+    expect(($this->all)())->toEqual($this->before);
+});
+
+it('leaves out columns the database computes', function () {
+    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->string('label', 80)->nullable()->virtualAs($this->db->getDriverName() === 'mysql' ? "concat(name, '!')" : "name || '!'"));
+    $before = ($this->all)();
+
+    $this->editor->update($this->on, 'dblens_u_users', ['id' => 2], ['name' => 'x']);
+    expect($this->db->table('dblens_u_users')->find(2)->label)->toBe('x!');
+    expect(array_keys($this->journal->recent($this->on)[0]['sample'][0]['before']))->toBe(['name']);
+    ($this->undoLast)();
+    $this->editor->delete($this->on, 'dblens_u_users', ['id' => 2]);
+    ($this->undoLast)();
+    expect(($this->all)())->toEqual($before);
+})->skip(fn () => str_starts_with((string) getenv('DBLENS_TEST_DB_URL'), 'pgsql'), 'PostgreSQL has only stored ones before version 18.');
+
+it('puts binary values back as they were', function () {
+    Schema::connection($this->on)->table('dblens_u_users', fn ($t) => $t->binary('avatar')->nullable());
+    $bytes = "\x89PNG\0\xff'\\";
+    $literal = $this->db->getDriverName() === 'pgsql' ? "'\\x" . bin2hex($bytes) . "'" : "X'" . bin2hex($bytes) . "'";
+    $this->db->statement("UPDATE dblens_u_users SET avatar = {$literal} WHERE id = 2");
+    $avatar = fn () => is_resource($v = $this->db->table('dblens_u_users')->find(2)->avatar) ? stream_get_contents($v) : $v;
+
+    $this->editor->update($this->on, 'dblens_u_users', ['id' => 2], ['name' => 'x']);
+    expect(($this->undoLast)())->toBe(1);
+    $this->editor->delete($this->on, 'dblens_u_users', ['id' => 2]);
+    expect(($this->undoLast)())->toBe(1);
+    expect($this->db->table('dblens_u_users')->find(2)->name)->toBe('omar')->and($avatar())->toBe($bytes);
+
+    // The form shows that it is there, and saving the form leaves it alone.
+    $url = "/dblens/{$this->on}/t/dblens_u_users/r/" . rawurlencode(json_encode(['id' => 2]));
+    $page = $this->get("{$url}/edit")->assertOk()->assertSee('(binary, 8 bytes)')->getContent();
+    expect($page)->not->toContain('name="row[avatar]"')->toContain('name="row[name]"');
+    $this->get("/dblens/{$this->on}/changes")->assertOk();
+    foreach ([$url, "/dblens/{$this->on}/t/dblens_u_users"] as $page) $this->get($page)->assertOk()->assertSee('(binary, 8 bytes)')->assertDontSee('PNG');
+    $this->getJson("{$url}/values")->assertOk()->assertJsonPath('binary', ['avatar']);
+    $this->get("{$url}/snippet")->assertOk()->assertSee(bin2hex($bytes), false);
+    expect($avatar())->toBe($bytes);
+});
+
+it('logs old values only when told to', function (bool $capture) {
+    config(['dblens.activity_log.capture_old_values' => $capture]);
+    $logger = new class extends MahmoudMhamed\DbLens\Services\ActivityLogger {
+        public array $logged = [];
+
+        public function __construct() {}
+
+        public function isEnabled(): bool { return true; }
+
+        public function log(string $event, string $description, array $properties = []): void { $this->logged[$event] = $properties; }
+    };
+    app()->instance(MahmoudMhamed\DbLens\Services\ActivityLogger::class, $logger);
+    foreach ([ChangeJournal::class, RowEditor::class] as $class) app()->forgetInstance($class);
+    $editor = app(RowEditor::class);
+
+    $editor->update($this->on, 'dblens_u_users', ['id' => 2], ['name' => 'x']);
+    $editor->delete($this->on, 'dblens_u_users', ['id' => 2]);
+
+    expect($logger->logged)->toHaveCount(2)->and(str_contains(json_encode($logger->logged), 'omar'))->toBe($capture);
+    expect(app(ChangeJournal::class)->recent($this->on))->toHaveCount(2);
+})->with([true, false]);

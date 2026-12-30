@@ -74,16 +74,21 @@ class SqliteDriver implements DriverInterface
 
     public function columns(string $table): array
     {
-        $rows = $this->conn->select("PRAGMA table_info(" . $this->quoteIdentifier($table) . ")");
-        return array_map(fn ($r) => [
+        // Unlike table_info, this one lists generated columns. 1 is a virtual table's own.
+        $rows = array_filter(
+            $this->conn->select("PRAGMA table_xinfo(" . $this->quoteIdentifier($table) . ")"),
+            fn ($r) => (int) $r->hidden !== 1
+        );
+
+        return array_values(array_map(fn ($r) => [
             'name' => (string) $r->name,
             'type' => (string) $r->type,
             'nullable' => ! (bool) $r->notnull,
             'default' => $r->dflt_value,
             'key' => $r->pk ? 'PRI' : null,
-            'extra' => null,
+            'extra' => [2 => 'VIRTUAL GENERATED', 3 => 'STORED GENERATED'][(int) $r->hidden] ?? null,
             'comment' => null,
-        ], $rows);
+        ], $rows));
     }
 
     public function indexes(string $table): array

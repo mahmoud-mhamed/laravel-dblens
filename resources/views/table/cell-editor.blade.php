@@ -21,7 +21,7 @@
         'hasDeletedAt' => in_array('deleted_at', $columnNames, true),
         'fkChoices' => $fkRowChoices,
         // Without a primary key a row can't be asked for again, so it comes along.
-        'rows' => $hasPk ? [] : array_map(fn ($r) => array_map(fn ($v) => is_string($v) ? mb_substr(mb_scrub($v), 0, 300) : (is_resource($v) ? '(binary)' : $v), $r), $rows),
+        'rows' => $hasPk ? [] : array_map(fn ($r) => array_map(fn ($v) => is_string($v) ? mb_substr(\MahmoudMhamed\DbLens\Support\Row::shown($v), 0, 300) : $v, $r), $rows),
     ]))">
     {{-- Inline editor. Moved into the cell being edited; the inner x-data keeps this component in reach from there. --}}
     <div x-ref="editor" x-show="open && kind !== 'json'" x-cloak>
@@ -122,7 +122,7 @@ function dbLensCells(cfg) {
     const body = () => document.getElementById('dblens-rows');
     return {
         open: false, saving: false, error: '', kind: 'text', col: {}, key: '', value: '', original: null,
-        fkOptions: null, fkSearch: '', fkOpen: false,
+        fkOptions: null, fkSearch: '', fkOpen: false, latest: 0,
         preview: null, previewQuery: '', previewFilled: false,
 
         init() {
@@ -151,13 +151,17 @@ function dbLensCells(cfg) {
             this.close();
             const tr = td.closest('tr');
             const col = cfg.columns[td.cellIndex - cfg.offset];
+            if (col.computed) return window.alert(`${col.name} is computed by the database, so it can't be changed.`);
+            // Another cell may be opened before this one's value arrives.
+            const call = ++this.latest;
             td.style.opacity = .5;
             try {
                 const { values, binary } = await this.values(tr);
+                if (call !== this.latest) return;
                 if (binary.includes(col.name)) throw new Error('This holds binary data, which can\'t be edited here.');
                 this.original = col.masked ? null : values[col.name];
             } catch (e) {
-                window.alert(e.message);
+                if (call === this.latest) window.alert(e.message);
                 return;
             } finally {
                 td.style.opacity = '';

@@ -21,7 +21,7 @@
                     <span class="text-xs whitespace-nowrap" :class="{ 'text-emerald-700': t.status === 'done', 'text-red-700': t.status === 'failed', 'text-slate-500': active(t) }" x-text="status(t)"></span>
                     <a x-show="t.kind === 'export' && t.status === 'done'" :href="'{{ route('dblens.transfers.index', ['connection' => $connection]) }}/' + t.id + '/download'"
                        class="px-3 py-1 bg-sky-600 text-white rounded text-xs hover:bg-sky-700" x-text="'Download ' + size(t.size)"></a>
-                    <form method="POST" :action="'{{ route('dblens.transfers.index', ['connection' => $connection]) }}/' + t.id" x-show="t.status !== 'running'">
+                    <form method="POST" :action="'{{ route('dblens.transfers.index', ['connection' => $connection]) }}/' + t.id" x-show="t.status !== 'running' || t.stalled">
                         @csrf @method('DELETE')
                         <button class="text-xs text-red-600 hover:underline">Remove</button>
                     </form>
@@ -29,6 +29,7 @@
                 <div x-show="active(t)" class="mt-2 h-2 bg-slate-100 rounded overflow-hidden" role="progressbar" :aria-valuenow="percent(t)" aria-valuemin="0" aria-valuemax="100">
                     <div class="h-full bg-sky-600 transition-all" :style="`width: ${percent(t)}%`"></div>
                 </div>
+                <p x-show="t.stalled" class="mt-1 text-xs text-amber-800">No progress for over two minutes. It may be on a long step, or its process was stopped. Removing it here doesn't stop it.</p>
                 <p x-show="t.message" x-text="t.message" class="mt-1 text-xs" :class="t.status === 'failed' ? 'text-red-700 mono' : 'text-slate-500'"></p>
             </li>
         </template>

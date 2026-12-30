@@ -2,6 +2,8 @@
 
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -9,6 +11,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use MahmoudMhamed\DbLens\Jobs\RunTransfer;
 use MahmoudMhamed\DbLens\Services\Importer;
+use MahmoudMhamed\DbLens\Services\PrivateStore;
 use MahmoudMhamed\DbLens\Services\Transfers;
 
 beforeEach(function () {
@@ -68,6 +71,58 @@ it('hands the job to the configured queue, and marks one that dies as failed', f
         return true;
     });
     expect(($this->mine)()[0])->toMatchArray(['status' => 'failed', 'message' => 'timed out']);
+});
+
+it('goes on when the queue hands a running one out again, and notices one that died', function () {
+    Queue::fake();
+    config(['queue.default' => 'database', 'dblens.background.timeout' => 600]);
+    $this->post('/dblens/sqlite/transfers', ['format' => 'sql', 'tables_data' => ['users']]);
+    $id = ($this->mine)()[0]['id'];
+    $store = app(PrivateStore::class);
+    $path = $store->folder('transfers', 'sqlite') . "/{$id}/state";
+    $running = ['status' => 'running', 'seen' => now()->getTimestamp()] + $store->get($path);
+    $store->put($path, $running);
+    $job = new RunTransfer('sqlite', $id);
+
+    $job->failed(new MaxAttemptsExceededException('has been attempted too many times'));
+    expect(($this->mine)()[0])->toMatchArray(['status' => 'running', 'stalled' => false])->not->toHaveKey('seen');
+    $this->delete("/dblens/sqlite/transfers/{$id}")->assertSessionHas('dblens.error', 'It is still running.');
+
+    $this->travel(5)->minutes();
+    expect(($this->mine)()[0])->toMatchArray(['status' => 'running', 'stalled' => true]);
+    $this->travel(6)->minutes();
+    expect(($this->mine)()[0])->toMatchArray(['status' => 'failed', 'message' => 'The process stopped before it was finished.']);
+    $this->travelBack();
+
+    $job->failed(new TimeoutExceededException('has timed out'));
+    expect(($this->mine)()[0])->toMatchArray(['status' => 'failed', 'message' => 'has timed out']);
+
+    $store->put($path, $running);
+    $this->travel(5)->minutes();
+    $this->delete("/dblens/sqlite/transfers/{$id}")->assertSessionHas('dblens.success');
+    expect(($this->mine)())->toBe([]);
+});
+
+it('leaves no time limit on the queue worker', function () {
+    $before = ini_get('max_execution_time');
+    (new RunTransfer('sqlite', 'none'))->handle(app(Transfers::class));
+    expect(ini_get('max_execution_time'))->toBe($before);
+});
+
+it('fails when the disk refuses the file', function () {
+    $root = config('filesystems.disks.local.root');
+    Queue::fake();
+    config(['queue.default' => 'database']);
+    $this->post('/dblens/sqlite/transfers', ['format' => 'sql', 'tables_data' => ['users']]);
+    $id = ($this->mine)()[0]['id'];
+
+    // A folder where the file should go: the state can be written, the export can't.
+    mkdir($root . '/' . app(PrivateStore::class)->folder('transfers', 'sqlite') . "/{$id}/data");
+    app(Transfers::class)->run('sqlite', $id);
+    expect(($this->mine)()[0])->toMatchArray(['status' => 'failed', 'message' => 'The file could not be written to the storage disk.']);
+
+    mkdir("{$root}/taken");
+    expect(fn () => app(PrivateStore::class)->put('taken', []))->toThrow(RuntimeException::class, 'could not write');
 });
 
 it('keeps them to their owner, and only for a while', function () {

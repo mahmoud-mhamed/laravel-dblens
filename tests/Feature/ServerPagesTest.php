@@ -94,7 +94,8 @@ it('reports indexes on a real server', function () {
         expect($unused)->toContain('dblens_unread')->not->toContain('dblens_text');
         if ($conn->getDriverName() !== 'pgsql') expect($unused)->not->toContain('dblens_ab');
         expect(array_column($report['unused'], 'table'))->not->toContain('dblens_idx_child');
-        expect($report['since'])->toMatch('/^\d{4}-/');
+        // PostgreSQL has none until its statistics are reset for the first time.
+        if ($conn->getDriverName() !== 'pgsql' || $report['since'] !== null) expect($report['since'])->toMatch('/^\d{4}-/');
         $this->get('/dblens/server/index-check')->assertOk()->assertSee('dblens_unread');
     } finally {
         Schema::connection('server')->drop('dblens_idx_child');
@@ -104,16 +105,16 @@ it('reports indexes on a real server', function () {
 
 it('lists running and slow queries on a real server, and stops one', function (bool $close) {
     $conn = useServer();
-    $sleep = $conn->getDriverName() === 'pgsql' ? 'SELECT pg_sleep(20)' : 'SELECT SLEEP(20)';
+    $sleep = $conn->getDriverName() === 'pgsql' ? "SELECT pg_sleep(20), 'TOKEN-1' AS api_token" : "SELECT SLEEP(20), 'TOKEN-1' AS api_token";
     // A second process, so that something is running while this one looks.
     $worker = proc_open([PHP_BINARY, '-r', '$u = parse_url($argv[1]); $p = new PDO($u["scheme"].":host=".$u["host"].";port=".$u["port"].";dbname=".ltrim($u["path"], "/"), $u["user"], $u["pass"] ?? ""); $s = microtime(true); try { $p->query($argv[2])->fetchAll(); } catch (PDOException $e) {} echo round(microtime(true) - $s);', getenv('DBLENS_TEST_DB_URL'), $sleep], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
 
     $monitor = app(ServerMonitor::class);
-    $find = fn () => collect($monitor->running('server'))->first(fn ($r) => stripos((string) $r['query'], 'sleep(20)') !== false);
+    $find = fn () => collect($monitor->running('server'))->first(fn ($r) => preg_match('/sleep\(\?\), \? AS api_token/i', (string) $r['query']) === 1);
     for ($i = 0; $i < 50 && ! $find(); $i++) usleep(100000);
     $session = $find();
     expect($session)->not->toBeNull()->and($session['idle'])->toBeFalse();
-    $this->get('/dblens/server/activity')->assertOk()->assertSee((string) $session['id'])->assertSee('Stop query');
+    $this->get('/dblens/server/activity')->assertOk()->assertSee((string) $session['id'])->assertSee('Stop query')->assertDontSee('TOKEN-1');
 
     $this->post("/dblens/server/activity/{$session['id']}/stop", ['confirm' => 1, 'close' => (int) $close])->assertSessionHas('dblens.success');
     expect((int) stream_get_contents($pipes[1]))->toBeLessThan(15);

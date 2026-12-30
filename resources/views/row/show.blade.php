@@ -40,7 +40,7 @@
         <tbody>
         @foreach ($columns as $c)
             @php
-                $val = $row[$c['name']] ?? null;
+                $val = \MahmoudMhamed\DbLens\Support\Row::shown($row[$c['name']] ?? null);
                 $isMasked = in_array(strtolower($c['name']), $masked, true);
                 $fk = $foreign_keys[$c['name']] ?? null;
             @endphp
@@ -210,7 +210,7 @@
                                                 @if ($v === null)
                                                     <span class="text-slate-400 italic">NULL</span>
                                                 @else
-                                                    {{ \Illuminate\Support\Str::limit((string) $v, 80) }}
+                                                    {{ \Illuminate\Support\Str::limit((string) \MahmoudMhamed\DbLens\Support\Row::shown($v), 80) }}
                                                 @endif
                                             </td>
                                         @endforeach

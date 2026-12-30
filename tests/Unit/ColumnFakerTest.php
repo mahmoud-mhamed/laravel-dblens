@@ -36,3 +36,19 @@ it('respects decimal precision so values fit decimal(p,s)', function () use ($fa
         expect(ColumnFaker::value($faker, $col))->toBeLessThanOrEqual(99.0);
     }
 });
+
+it('gives a typed column a value of its type, whatever its name says', function (string $name, string $type, string $kind) use ($faker) {
+    $col = compact('name', 'type');
+    expect(ColumnFaker::kind($col))->toBe($kind);
+    if ($kind === 'int') expect(ColumnFaker::value($faker, $col))->toBeInt();
+})->with([
+    ['price', 'int4', 'int'],
+    ['email_count', 'int', 'int'],
+    ['has_url', 'tinyint(1)', 'bool'],
+    ['name_changed_at', 'timestamp', 'datetime'],
+    ['age', 'smallint', 'age'],
+    ['price', 'decimal(8,2)', 'decimal'],
+    ['ref', 'uuid', 'uuid'],
+    ['price', 'varchar(20)', 'price'],
+    ['user_email', 'varchar(80)', 'email'],
+]);

@@ -78,7 +78,7 @@
                                         @if ($v === null)
                                             <span class="text-slate-400 italic">NULL</span>
                                         @else
-                                            {{ (string) $v }}
+                                            {{ (string) \MahmoudMhamed\DbLens\Support\Row::shown($v) }}
                                         @endif
                                     </td>
                                 @endforeach

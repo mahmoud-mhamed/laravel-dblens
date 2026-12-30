@@ -5,6 +5,7 @@ namespace MahmoudMhamed\DbLens\Services;
 use Illuminate\Support\Facades\Hash;
 use MahmoudMhamed\DbLens\Support\ColumnFaker;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
+use MahmoudMhamed\DbLens\Support\Row;
 use MahmoudMhamed\DbLens\Support\Sql\PkClause;
 use RuntimeException;
 
@@ -113,19 +114,18 @@ class RowEditor
 
     protected function readRow(string $connection, string $table, array $pkValues): ?array
     {
-        $row = $this->cm->connection($connection)->table($table)->where($pkValues)->first();
+        $row = $this->cm->table($connection, $table)->where($pkValues)->first();
 
-        return $row ? (array) $row : null;
+        return $row ? Row::from($row) : null;
     }
 
     /** @return array<int,string> tables with a row that points at this one */
     protected function referencingTables(string $connection, string $table, array $row): array
     {
-        $conn = $this->cm->connection($connection);
         $tables = [];
         foreach ($this->schema->incomingForeignKeys($connection, $table) as $fk) {
             $value = $row[$fk['foreign_column']] ?? null;
-            if ($value !== null && $conn->table($fk['table'])->where($fk['column'], $value)->exists()) $tables[] = $fk['table'];
+            if ($value !== null && $this->cm->table($connection, $fk['table'])->where($fk['column'], $value)->exists()) $tables[] = $fk['table'];
         }
 
         return $tables;
@@ -133,20 +133,22 @@ class RowEditor
 
     /**
      * SELECT the current row before mutating it, so we can record the
-     * pre-image in the activity log.  Returns null on any failure.
+     * pre-image in the activity log.  Returns null on any failure, and when the
+     * log isn't to hold old values. $known is the row if it was read already.
      */
-    protected function fetchRow(string $connection, string $table, array $pkValues): ?array
+    protected function fetchRow(string $connection, string $table, array $pkValues, ?array $known = null): ?array
     {
         if (! $this->logger()->isEnabled() || ! config('dblens.activity_log.capture_old_values', true)) {
             return null;
         }
+        if ($known !== null) return $known;
         try {
             $driver = $this->cm->driver($connection);
             [$where, $bindings] = PkClause::build($driver, $pkValues);
             $sql = 'SELECT * FROM ' . $driver->quoteIdentifier($table)
                 . ' WHERE ' . $where . ' LIMIT 1';
             $row = $driver->connection()->selectOne($sql, $bindings);
-            return $row ? (array) $row : null;
+            return $row ? Row::from($row) : null;
         } catch (\Throwable $e) {
             return null;
         }
@@ -156,7 +158,7 @@ class RowEditor
     {
         $this->assertWritable($connection);
         $driver = $this->cm->driver($connection);
-        $columns = $this->schema->columns($connection, $table);
+        $columns = $this->schema->writableColumns($connection, $table);
         $payload = $this->preparePayload($columns, $input);
         if (empty($payload)) {
             throw new RuntimeException('No values provided.');
@@ -201,7 +203,12 @@ class RowEditor
     {
         if (empty($pkValues)) throw new RuntimeException('Cannot update: no primary key.');
         $driver = $this->cm->driver($connection);
-        $columns = $this->schema->columns($connection, $table);
+        $columns = $this->schema->writableColumns($connection, $table);
+        // The form sends every column, so a computed one is only wrong on its own.
+        $computed = $this->schema->generatedColumns($connection, $table);
+        if ($computed !== [] && $input !== [] && array_diff(array_keys($input), $computed) === []) {
+            throw new RuntimeException('[' . implode(', ', array_keys($input)) . '] is computed by the database, so it can\'t be changed.');
+        }
         $pkCols = array_keys($pkValues);
 
         $payload = $this->preparePayload($columns, $input);
@@ -217,7 +224,7 @@ class RowEditor
 
         $payload = $this->applyHashedCasts($table, $payload);
         $before = $this->journal()->isRecording() ? $this->readRow($connection, $table, $pkValues) : null;
-        $oldRow = $before ?? $this->fetchRow($connection, $table, $pkValues);
+        $oldRow = $this->fetchRow($connection, $table, $pkValues, $before);
 
         $sets = [];
         $bindings = [];
@@ -236,7 +243,12 @@ class RowEditor
             $newPk = array_merge($pkValues, array_intersect_key($payload, $pkValues));
             $after = $this->readRow($connection, $table, $newPk);
             if ($after !== null) {
-                $changed = array_filter($before, fn ($old, $col) => $old !== $after[$col], ARRAY_FILTER_USE_BOTH);
+                // A generated column follows by itself, and can't be written back.
+                $changed = array_filter(
+                    array_diff_key($before, array_flip($computed)),
+                    fn ($old, $col) => $old !== $after[$col],
+                    ARRAY_FILTER_USE_BOTH
+                );
                 if ($changed !== []) $this->journal()->record($table, $newPk, $changed, array_intersect_key($after, $changed));
             }
         }
@@ -289,7 +301,7 @@ class RowEditor
         $conn = $driver->connection();
 
         $before = $this->journal()->isRecording() ? $this->readRow($connection, $table, $pkValues) : null;
-        $oldRow = $before ?? $this->fetchRow($connection, $table, $pkValues);
+        $oldRow = $this->fetchRow($connection, $table, $pkValues, $before);
         // Rows the database itself will delete or unlink along with this one.
         $linked = $before !== null && $fkMode === 'none' ? $this->referencingTables($connection, $table, $before) : [];
 
@@ -304,7 +316,7 @@ class RowEditor
                     if (! $child || $child === $table) continue;
                     // The value referenced by the child rows — read straight from
                     // the row (independent of activity logging / capture_old_values).
-                    $refVal = $conn->table($table)->where($pkValues)->value($fk['foreign_column']);
+                    $refVal = $this->cm->table($connection, $table)->where($pkValues)->value($fk['foreign_column']);
                     if ($refVal === null) continue;
                     $n = $this->deleteWhereCascade($connection, $child, $fk['column'], $refVal, [$table]);
                     if ($n > 0) $related[$child] = ($related[$child] ?? 0) + $n;
@@ -349,7 +361,7 @@ class RowEditor
             foreach ($this->schema->incomingForeignKeys($connection, $table) as $fk) {
                 $child = $fk['table'] ?? null;
                 if (! $child || $child === $table) continue;
-                $refVals = $conn->table($table)->where($column, $value)->distinct()->pluck($fk['foreign_column'])->all();
+                $refVals = $this->cm->table($connection, $table)->where($column, $value)->distinct()->pluck($fk['foreign_column'])->all();
                 foreach ($refVals as $rv) {
                     if ($rv === null) continue;
                     $this->deleteWhereCascade($connection, $child, $fk['column'], $rv, array_merge($stack, [$table]));
@@ -360,13 +372,13 @@ class RowEditor
         if ($this->journal()->isRecording()) {
             $pk = array_flip($this->schema->primaryKey($connection, $table));
             $limit = (int) config('dblens.undo.max_rows', 500) + 1;
-            foreach ($conn->table($table)->where($column, $value)->limit($limit)->get() as $row) {
-                $row = (array) $row;
+            foreach ($this->cm->table($connection, $table)->where($column, $value)->limit($limit)->get() as $row) {
+                $row = Row::from($row);
                 $this->journal()->record($table, array_intersect_key($row, $pk), $row, null);
             }
         }
 
-        return (int) $conn->table($table)->where($column, $value)->delete();
+        return (int) $this->cm->table($connection, $table)->where($column, $value)->delete();
     }
 
     /**
@@ -484,7 +496,7 @@ class RowEditor
             throw new RuntimeException('Row not found.');
         }
 
-        $data = (array) $row;
+        $data = Row::from($row);
         $pk = $this->schema->primaryKey($connection, $table);
         foreach ($this->schema->columns($connection, $table) as $c) {
             $name = $c['name'];
@@ -492,6 +504,8 @@ class RowEditor
             $isIntPk = count($pk) === 1 && in_array($name, $pk, true) && preg_match('/int/i', (string) $c['type']);
             if ($isAutoInc || $isIntPk) {
                 unset($data[$name]);
+            } elseif ($c['type'] === 'bytea' && isset($data[$name])) {
+                $data[$name] = '\\x' . bin2hex($data[$name]); // The text form PostgreSQL reads binary values from.
             }
         }
 
@@ -559,14 +573,14 @@ class RowEditor
 
         $driver = $this->cm->driver($connection);
         $conn = $driver->connection();
-        $columns = $this->schema->columns($connection, $table);
+        $columns = $this->schema->writableColumns($connection, $table);
         $pk = $this->schema->primaryKey($connection, $table);
         $fkByCol = array_column($this->schema->foreignKeys($connection, $table), null, 'column');
 
         // Pre-fetch candidate values for each FK column once.
         $fkCandidates = [];
         foreach ($fkByCol as $col => $fk) {
-            $fkCandidates[$col] = $conn->table($fk['foreign_table'])->limit(500)->pluck($fk['foreign_column'])->all();
+            $fkCandidates[$col] = $this->cm->table($connection, $fk['foreign_table'])->limit(500)->pluck($fk['foreign_column'])->all();
         }
 
         // Columns the DB assigns itself.
@@ -586,7 +600,7 @@ class RowEditor
         $conn->beginTransaction();
         try {
             foreach (array_chunk($rows, 200) as $chunk) {
-                $conn->table($table)->insert($chunk);
+                $this->cm->table($connection, $table)->insert($chunk);
             }
             $conn->commit();
         } catch (\Throwable $e) {

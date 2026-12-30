@@ -17,7 +17,22 @@ class ColumnFaker
         $name = strtolower((string) ($column['name'] ?? ''));
         $type = strtolower((string) ($column['type'] ?? ''));
 
-        // Name-based heuristics (more specific than type).
+        // The name says more than the type, but only about text: `email_count` is a number.
+        $byType = match (true) {
+            preg_match('/^enum\s*\((.+)\)$/i', $type) === 1 => 'enum',
+            preg_match('/tinyint\(1\)|^bool/', $type) === 1 => 'bool',
+            preg_match('/^(tinyint|smallint|mediumint|bigint|int|integer)/', $type) === 1 => $name === 'age' ? 'age' : 'int',
+            preg_match('/^(decimal|numeric|float|double|real)/', $type) === 1 => 'decimal',
+            str_starts_with($type, 'json') => 'json',
+            str_starts_with($type, 'uuid') => 'uuid',
+            str_starts_with($type, 'datetime') || str_starts_with($type, 'timestamp') => 'datetime',
+            str_starts_with($type, 'date') => 'date',
+            str_starts_with($type, 'time') => 'time',
+            str_starts_with($type, 'year') => 'year',
+            default => null,
+        };
+        if ($byType !== null) return $byType;
+
         if (str_contains($name, 'email')) return 'email';
         if ($name === 'password' || str_ends_with($name, '_password')) return 'password';
         if (str_contains($name, 'first_name')) return 'firstName';
@@ -37,16 +52,6 @@ class ColumnFaker
         if (str_contains($name, 'price') || str_contains($name, 'amount') || str_contains($name, 'total') || str_contains($name, 'cost')) return 'price';
         if ($name === 'age') return 'age';
 
-        // Type-based.
-        if (preg_match('/^enum\s*\((.+)\)$/i', $type)) return 'enum';
-        if (preg_match('/tinyint\(1\)/', $type) || str_starts_with($type, 'bool')) return 'bool';
-        if (preg_match('/^(tinyint|smallint|mediumint|bigint|int|integer)/', $type)) return 'int';
-        if (preg_match('/^(decimal|numeric|float|double|real)/', $type)) return 'decimal';
-        if (str_starts_with($type, 'json')) return 'json';
-        if (str_starts_with($type, 'datetime') || str_starts_with($type, 'timestamp')) return 'datetime';
-        if (str_starts_with($type, 'date')) return 'date';
-        if (str_starts_with($type, 'time')) return 'time';
-        if (str_starts_with($type, 'year')) return 'year';
         if (preg_match('/(text|blob)/', $type)) return 'paragraph';
         if (preg_match('/^(varchar|char|string|nvarchar|nchar)/', $type)) return 'sentence';
 

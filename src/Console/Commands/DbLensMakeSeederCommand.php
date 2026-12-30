@@ -27,7 +27,7 @@ class DbLensMakeSeederCommand extends Command
         $table = (string) $this->argument('table');
         if (! $this->ensureTable($schema, $connection, $table)) return self::FAILURE;
 
-        $model = (string) ($this->option('model') ?: $this->modelName($table));
+        $model = (string) ($this->option('model') ?: $this->modelName($this->withoutPrefix($table, $connection)));
         $count = max(1, (int) $this->option('count'));
         $class = "{$model}Seeder";
 

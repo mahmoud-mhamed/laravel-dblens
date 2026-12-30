@@ -395,7 +395,7 @@
                     <select x-model="col" class="px-2 py-1 border border-slate-300 rounded text-xs mono">
                         <option value="">column…</option>
                         @foreach ($columns as $c)
-                            @if (! in_array($c['name'], $primary_key, true))
+                            @if (! in_array($c['name'], $primary_key, true) && ! \MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c))
                                 <option value="{{ $c['name'] }}">{{ $c['name'] }}</option>
                             @endif
                         @endforeach

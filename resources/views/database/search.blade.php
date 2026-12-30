@@ -34,7 +34,7 @@
                             @foreach ($r['sample'] as $row)
                                 <tr class="border-t">
                                     @foreach ($row as $val)
-                                        <td class="px-3 py-1 mono truncate-cell">{{ is_null($val) ? '∅' : (string) $val }}</td>
+                                        <td class="px-3 py-1 mono truncate-cell">{{ is_null($val) ? '∅' : (string) \MahmoudMhamed\DbLens\Support\Row::shown($val) }}</td>
                                     @endforeach
                                 </tr>
                             @endforeach

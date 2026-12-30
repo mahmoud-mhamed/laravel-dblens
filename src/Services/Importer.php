@@ -84,7 +84,7 @@ class Importer
         if (! $this->schema->tableExists($connection, $table)) {
             throw new RuntimeException("Table [{$table}] not found.");
         }
-        $tableColumns = array_map(fn ($c) => $c['name'], $this->schema->columns($connection, $table));
+        $tableColumns = array_column($this->schema->writableColumns($connection, $table), 'name');
 
         $file = new SplFileObject($path);
         $file->setCsvControl($delimiter, '"', '');
@@ -111,7 +111,7 @@ class Importer
                 }
             }
         } else {
-            // Without a header: the file's N columns are the table's first N.
+            // Without a header: the file's N columns are the table's first N, not counting computed ones.
             $targetColumns = array_slice($tableColumns, 0, count((array) $file->current()));
         }
 

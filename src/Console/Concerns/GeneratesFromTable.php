@@ -24,6 +24,14 @@ trait GeneratesFromTable
         return true;
     }
 
+    /** The table's name as models and migrations use it: Laravel adds the connection's prefix. */
+    protected function withoutPrefix(string $table, string $connection): string
+    {
+        $prefix = (string) app(ConnectionManager::class)->connection($connection)->getTablePrefix();
+
+        return $prefix !== '' && str_starts_with($table, $prefix) ? substr($table, strlen($prefix)) : $table;
+    }
+
     /** Singular StudlyCase model name for a table (orders → Order). */
     protected function modelName(string $table): string
     {
@@ -39,7 +47,7 @@ trait GeneratesFromTable
             $name = $c['name'];
             $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
             $isIntPk = count($pk) === 1 && in_array($name, $pk, true) && preg_match('/int/i', (string) $c['type']);
-            if ($isAutoInc || $isIntPk || in_array($name, $managed, true)) continue;
+            if ($isAutoInc || $isIntPk || in_array($name, $managed, true) || SchemaInspector::isGenerated($c)) continue;
             $out[] = $name;
         }
 

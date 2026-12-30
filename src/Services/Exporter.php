@@ -4,6 +4,7 @@ namespace MahmoudMhamed\DbLens\Services;
 
 use Generator;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Sql\Literal;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class Exporter
@@ -76,7 +77,7 @@ class Exporter
                 fwrite($stream, ($count ? ",\n  " : "\n  ") . json_encode($row, self::JSON_FLAGS));
             } else {
                 if ($count === 0) fputcsv($stream, array_keys($row), escape: '');
-                fputcsv($stream, $row, escape: '');
+                fputcsv($stream, array_map($this->csvValue(...), $row), escape: '');
             }
             $count++;
         }
@@ -277,6 +278,12 @@ class Exporter
         ]);
     }
 
+    /** PHP writes false as nothing, which reads back as empty. */
+    private function csvValue(mixed $value): mixed
+    {
+        return is_bool($value) ? (int) $value : $value;
+    }
+
     protected function writeCsv($stream, string $connection, string $table, string $whereSql = '', array $bindings = []): void
     {
         $columns = $this->schema->columns($connection, $table);
@@ -285,7 +292,7 @@ class Exporter
         foreach ($this->rowGenerator($connection, $table, $whereSql, $bindings) as $row) {
             $out = [];
             foreach ($colNames as $c) {
-                $out[] = $row[$c] ?? '';
+                $out[] = $this->csvValue($row[$c] ?? '');
             }
             fputcsv($stream, $out, escape: '');
         }
@@ -344,10 +351,10 @@ class Exporter
             return;
         }
 
-        $columns = $this->schema->columns($connection, $table);
+        $columns = $this->schema->writableColumns($connection, $table);
         $colNames = array_map(fn ($c) => $c['name'], $columns);
         $quotedCols = implode(', ', array_map(fn ($c) => $driver->quoteIdentifier($c), $colNames));
-        $pdo = $driver->connection()->getPdo();
+        $types = array_column($columns, 'type', 'name');
 
         $hidden = config('dblens.mask_exports', true) ? array_filter($colNames, MaskedColumns::has(...)) : [];
         if ($hidden !== []) {
@@ -360,14 +367,7 @@ class Exporter
             if ($hidden !== []) $row = MaskedColumns::forInsert($row, $columns);
             $vals = [];
             foreach ($colNames as $c) {
-                $v = $row[$c] ?? null;
-                if ($v === null) {
-                    $vals[] = 'NULL';
-                } elseif (is_int($v) || is_float($v)) {
-                    $vals[] = (string) $v;
-                } else {
-                    $vals[] = $pdo->quote((string) $v);
-                }
+                $vals[] = Literal::of($driver, $row[$c] ?? null, $types[$c]);
             }
             $batch[] = '(' . implode(', ', $vals) . ')';
             if (count($batch) >= $batchSize) {

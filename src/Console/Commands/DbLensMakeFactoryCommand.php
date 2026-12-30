@@ -33,7 +33,7 @@ class DbLensMakeFactoryCommand extends Command
         $fillable = $this->fillableColumns($columns, $pk);
         $byName = collect($columns)->keyBy('name');
 
-        $model = (string) ($this->option('model') ?: $this->modelName($table));
+        $model = (string) ($this->option('model') ?: $this->modelName($this->withoutPrefix($table, $connection)));
         $namespace = trim((string) $this->option('namespace'), '\\');
 
         $defs = [];

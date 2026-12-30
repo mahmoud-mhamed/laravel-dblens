@@ -159,7 +159,9 @@ class ModelCastResolver
 
                 /** @var Model $instance */
                 $instance = $ref->newInstanceWithoutConstructor();
-                $table = $instance->getTable();
+                // Tables go by their full name here, prefix included.
+                $on = $instance->getConnectionName() ?: config('database.default');
+                $table = config("database.connections.{$on}.prefix") . $instance->getTable();
 
                 // Pick the first concrete model we see per table. Two models
                 // sharing a table (e.g. a base + a child) is rare; the first

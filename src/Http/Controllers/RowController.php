@@ -12,6 +12,8 @@ use MahmoudMhamed\DbLens\Services\SchemaInspector;
 use MahmoudMhamed\DbLens\Support\Access;
 use MahmoudMhamed\DbLens\Support\Concerns\AssertsWritable;
 use MahmoudMhamed\DbLens\Support\MaskedColumns;
+use MahmoudMhamed\DbLens\Support\Row;
+use MahmoudMhamed\DbLens\Support\Sql\Literal;
 
 class RowController extends Controller
 {
@@ -66,7 +68,7 @@ class RowController extends Controller
                     );
                     $incomingPreviews[$fk['name']] = [
                         'columns' => $pick,
-                        'rows' => array_map(fn ($r) => MaskedColumns::row((array) $r), $previewRows),
+                        'rows' => array_map(fn ($r) => MaskedColumns::row(Row::from($r)), $previewRows),
                         'pk' => $childPk,
                     ];
                 }
@@ -299,7 +301,7 @@ class RowController extends Controller
 
         $values = $binary = [];
         foreach ($row as $column => $value) {
-            if (is_resource($value) || (is_string($value) && ! mb_check_encoding($value, 'UTF-8'))) {
+            if (Row::isBinary($value)) {
                 $binary[] = $column;
                 $value = '(binary)';
             }
@@ -332,24 +334,23 @@ class RowController extends Controller
             return response()->json(['message' => 'Row not found.'], 404);
         }
 
-        $data = (array) $row;
+        $data = Row::from($row);
         $json = MaskedColumns::row($data);
-        $data = MaskedColumns::forInsert($data, $schema->columns($connection, $table));
-        $pdo = $driver->connection()->getPdo();
+        $columns = $schema->columns($connection, $table);
+        $data = MaskedColumns::forInsert(array_diff_key($data, array_flip($schema->generatedColumns($connection, $table))), $columns);
+        $types = array_column($columns, 'type', 'name');
         $cols = array_map(fn ($c) => $driver->quoteIdentifier($c), array_keys($data));
-        $vals = array_map(function ($v) use ($pdo) {
-            if ($v === null) return 'NULL';
-            if (is_int($v) || is_float($v)) return (string) $v;
-            // Keep clean integer/decimal strings unquoted; quote everything else.
-            if (is_string($v) && preg_match('/^-?(0|[1-9]\d*)(\.\d+)?$/', $v)) return $v;
-            return $pdo->quote((string) $v);
-        }, array_values($data));
+        $vals = [];
+        foreach ($data as $column => $v) {
+            // Keep clean integer/decimal strings unquoted.
+            $vals[] = is_string($v) && preg_match('/^-?(0|[1-9]\d*)(\.\d+)?$/', $v) && ! preg_match('/char|text|json|bytea/i', $types[$column] ?? '') ? $v : Literal::of($driver, $v, $types[$column] ?? '');
+        }
 
         $insert = 'INSERT INTO ' . $driver->quoteIdentifier($table)
             . ' (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $vals) . ');';
 
         return response()->json([
-            'json' => json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'json' => json_encode($json, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE),
             'sql' => $insert,
         ]);
     }

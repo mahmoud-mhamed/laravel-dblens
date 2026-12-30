@@ -17,10 +17,9 @@
 <td class="act"><button type="button" data-a="preview" title="Preview row">👁</button>@if ($rk)<a class="open" href="{{ $rowBase . rawurlencode($rk) }}" title="Open row page">↗</a><button type="button" data-a="copy" title="Copy row (JSON / INSERT)">📋</button>@unless ($readOnly)<a class="edit" href="{{ $rowBase . rawurlencode($rk) }}/edit" title="Edit row">✎</a><button type="button" class="add" data-a="duplicate" title="Duplicate row">⧉</button>@if ($hasDeletedAt)<button type="button" class="add" data-a="restore" title="Restore row (clear deleted_at)" @unless ($deleted) hidden @endunless>↩</button>@endif<button type="button" class="del" data-a="delete" title="Delete row">🗑</button>@endunless @endif</td>
 @foreach ($columnNames as $name)
 @php
-    $val = $row[$name] ?? null;
+    $val = \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null);
     $fk = $foreign_keys[$name] ?? null;
     $editable = ! $readOnly && $rk !== null && ! in_array($name, $primary_key, true);
-    if (is_resource($val)) $val = '(binary)';
     if (is_bool($val)) $val = (int) $val;
     $text = $val === null ? null : \Illuminate\Support\Str::limit((string) $val, $truncate);
 @endphp

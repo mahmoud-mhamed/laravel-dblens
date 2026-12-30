@@ -580,13 +580,15 @@ final class MySqlDdlReader
         if ($this->peek('(')) $this->skipParentheses();
     }
 
-    /** Skips ( … ) and returns the text inside, without spaces between the parts. */
+    /** Skips ( … ) and returns the text inside, with spaces only between words. */
     private function skipParentheses(): string
     {
         $this->expect('(');
-        $text = '';
+        $text = $kind = '';
         for ($depth = 1; ; $text .= $kind === 'string' ? "'{$part}'" : $part) {
+            $before = $kind;
             [$kind, $part] = $this->next();
+            if ($text !== '' && $before !== 'symbol' && $kind !== 'symbol') $text .= ' ';
             if ($kind === 'symbol' && $part === '(') $depth++;
             if ($kind === 'symbol' && $part === ')' && --$depth === 0) return $text;
         }

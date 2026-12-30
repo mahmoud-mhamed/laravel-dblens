@@ -15,6 +15,14 @@ final class MaskedColumns
         return in_array(strtolower($column), array_map('strtolower', (array) config('dblens.masked_columns', [])), true);
     }
 
+    /** Can this statement hold a masked column's value? An INSERT may, without naming the column. */
+    public static function mayBeIn(string $sql): bool
+    {
+        $columns = array_map(fn ($c) => preg_quote((string) $c, '/'), (array) config('dblens.masked_columns', []));
+
+        return $columns !== [] && preg_match('/(?<![\w$])(?:INSERT|REPLACE|' . implode('|', $columns) . ')(?![\w$])/i', $sql) === 1;
+    }
+
     /** Replace masked values for display. NULL and '' stay as they are. */
     public static function row(array $row): array
     {

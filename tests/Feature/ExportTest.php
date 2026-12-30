@@ -69,3 +69,34 @@ it('offers the query export only to those who may export', function () {
     $run()->assertDontSee('sql/export');
     $this->post('/dblens/sqlite/sql/export', ['sql' => 'SELECT 1'])->assertForbidden();
 });
+
+it('writes booleans, binary values and backslashes that read back the same', function () {
+    $on = getenv('DBLENS_TEST_DB_URL') ? 'server' : 'sqlite';
+    if ($on === 'server') useServer();
+    Schema::connection($on)->dropIfExists('dblens_x_files');
+    Schema::connection($on)->create('dblens_x_files', function ($t) { $t->id(); $t->boolean('shared'); $t->binary('body')->nullable(); $t->string('path'); });
+    $db = DB::connection($on);
+    $hex = bin2hex("\x89\0\xff'");
+    $body = $db->getDriverName() === 'pgsql' ? "'\\x{$hex}'" : "X'{$hex}'";
+    $db->table('dblens_x_files')->insert([['shared' => false, 'body' => DB::raw($body), 'path' => "C:\\it's\\"], ['shared' => true, 'body' => null, 'path' => '007']]);
+    $rows = fn () => $db->table('dblens_x_files')->orderBy('id')->get()->map(fn ($r) => MahmoudMhamed\DbLens\Support\Row::from($r))->all();
+    $before = $rows();
+    try {
+        $sql = $this->post("/dblens/{$on}/export-custom", ['format' => 'sql', 'tables_data' => ['dblens_x_files']])->streamedContent();
+        $db->table('dblens_x_files')->delete();
+        $this->post("/dblens/{$on}/import", ['sql_file' => Illuminate\Http\UploadedFile::fake()->createWithContent('d.sql', $sql)])->assertSessionMissing('dblens.error');
+        expect($rows())->toBe($before);
+
+        // The copied INSERT statement, and a copy of the row.
+        $url = "/dblens/{$on}/t/dblens_x_files/r/" . rawurlencode(json_encode(['id' => 1]));
+        $insert = $this->getJson("{$url}/snippet")->assertOk()->json('sql');
+        $db->table('dblens_x_files')->where('id', 1)->delete();
+        $db->unprepared($insert);
+        expect($rows())->toBe($before);
+        if ($db->getDriverName() === 'pgsql') $db->statement("SELECT setval(pg_get_serial_sequence('dblens_x_files', 'id'), 10)");
+        $this->post("{$url}/duplicate")->assertSessionMissing('dblens.error');
+        expect(array_diff_key($rows()[2], ['id' => 0]))->toBe(array_diff_key($before[0], ['id' => 0]));
+    } finally {
+        Schema::connection($on)->dropIfExists('dblens_x_files');
+    }
+});

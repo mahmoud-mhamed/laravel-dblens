@@ -12,7 +12,7 @@ use MahmoudMhamed\DbLens\Support\Drivers\MySqlDriver;
  * as equal.
  *
  * Shape: table => [
- *   'columns' => name => {name, type, nullable, default, expression, auto, on_update, comment, generated},
+ *   'columns' => name => {name, type, nullable, default, default_key (to compare by), expression, auto, on_update, comment, generated},
  *   'primary' => columns, 'indexes' => signature => {name, columns, unique, special},
  *   'foreign_keys' => signature => {name, column, foreign_table, foreign_column, on_update, on_delete},
  * ]
@@ -137,15 +137,17 @@ class SchemaSnapshot
         } elseif (preg_match('/^(current_timestamp|now)(\((\d*)\))?$/i', $default, $m)) {
             $default = 'CURRENT_TIMESTAMP' . (($m[3] ?? '') !== '' ? "({$m[3]})" : '');
             $expression = true;
-        } elseif (preg_match("/^'(.*)'(::[\w\s\"\[\]()]+)?$/s", $default, $m)) {
+        } elseif (preg_match("/^'((?:[^']|'')*)'(::[\w\s\"\[\]()]+)?$/s", $default, $m)) {
             $default = str_replace("''", "'", $m[1]);
-        } elseif ($driver !== 'mysql' && preg_match('/[()]|::/', $default)) {
+        } elseif ($driver !== 'mysql' && preg_match("/[()']|::/", $default)) {
             $expression = true;
         }
 
+        $key = null;
         if ($expression && ! str_starts_with($default, 'CURRENT_TIMESTAMP')) {
             // Servers print the same expression with different spacing and quoting.
-            $default = preg_replace(['/_utf8mb[34](?=\\\\?\')/', '/\\\\(?=\')/', '/\s+/'], '', $default);
+            $default = preg_replace(['/_utf8mb[34](?=\\\\?\')/', '/\\\\(?=\')/'], '', $default);
+            $key = preg_replace('/\s+/', '', $default);
         } elseif ($default !== null && preg_match('/^(\w*int|decimal|numeric|float|double|real)/', $type) && preg_match('/^-?\d+\.\d*$/', $default)) {
             $default = rtrim(rtrim($default, '0'), '.'); // decimal(8,2) stores '0' as 0.00
         }
@@ -157,6 +159,7 @@ class SchemaSnapshot
             'type' => $type,
             'nullable' => (bool) $c['nullable'],
             'default' => $default,
+            'default_key' => $key ?? $default,
             'expression' => $expression,
             'auto' => str_contains($extra, 'auto_increment') || $serial
                 || ($driver !== 'mysql' && $isInt && $primary === [$c['name']] && $default === null),

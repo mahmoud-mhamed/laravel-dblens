@@ -84,6 +84,7 @@
         <span>Columns</span>
         <input type="search" x-model="q" placeholder="Search columns…" class="{{ $inputC }} w-64">
     </div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left">
             <tr>
@@ -157,6 +158,7 @@
         @endforeach
         </tbody>
     </table>
+    </div>
 
     @unless ($read_only)
         <details class="border-t bg-slate-50">
@@ -182,6 +184,7 @@
 {{-- ─── Indexes ──────────────────────────────────────────────── --}}
 <div class="bg-white rounded shadow-sm border border-slate-200 mb-4">
     <div class="px-4 py-3 border-b font-semibold">Indexes</div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left">
             <tr>
@@ -220,6 +223,7 @@
         @endforelse
         </tbody>
     </table>
+    </div>
     @unless ($read_only)
         <details class="border-t bg-slate-50">
             <summary class="cursor-pointer px-4 py-2 text-sm text-slate-600 hover:bg-slate-100">+ Add index</summary>
@@ -239,6 +243,7 @@
 {{-- ─── Foreign keys (outgoing) ──────────────────────────────── --}}
 <div class="bg-white rounded shadow-sm border border-slate-200 mb-4">
     <div class="px-4 py-3 border-b font-semibold">Foreign keys (outgoing)</div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left">
             <tr>
@@ -279,6 +284,7 @@
         @endforelse
         </tbody>
     </table>
+    </div>
     @unless ($read_only)
         <details class="border-t bg-slate-50">
             <summary class="cursor-pointer px-4 py-2 text-sm text-slate-600 hover:bg-slate-100">+ Add foreign key</summary>
@@ -311,6 +317,7 @@
 {{-- ─── Incoming FKs ─────────────────────────────────────────── --}}
 <div class="bg-white rounded shadow-sm border border-slate-200">
     <div class="px-4 py-3 border-b font-semibold">Referenced by (incoming)</div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left">
             <tr>
@@ -335,5 +342,6 @@
         @endforelse
         </tbody>
     </table>
+    </div>
 </div>
 @endsection

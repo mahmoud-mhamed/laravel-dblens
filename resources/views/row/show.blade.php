@@ -7,20 +7,20 @@
 @section('content')
 <div class="bg-white rounded shadow-sm border border-slate-200 mb-4"
      x-data="{ q: '', showSearch: false, match(col, val) { if (this.q === '') return true; const s = this.q.toLowerCase(); return col.toLowerCase().includes(s) || String(val ?? '').toLowerCase().includes(s); } }">
-    <div class="px-4 py-3 border-b flex items-center justify-between gap-2">
+    <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
-            <h1 class="font-semibold">Row · <span class="mono">{{ $table }}</span></h1>
+            <h1 class="font-semibold">Row · <span class="mono break-all">{{ $table }}</span></h1>
             <span class="text-xs text-slate-500 mono">
                 @foreach ($pk_values as $k => $v)
                     {{ $k }}={{ $v }}@if (!$loop->last) , @endif
                 @endforeach
             </span>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
             <input type="search" x-model="q"
                    placeholder="🔍 Filter columns/values…"
                    @keydown.escape="q = ''"
-                   class="px-3 py-1.5 border border-slate-300 rounded text-sm mono w-56 focus:border-sky-400 focus:outline-none">
+                   class="px-3 py-1.5 border border-slate-300 rounded text-sm mono w-56 max-w-full focus:border-sky-400 focus:outline-none">
             @unless ($read_only ?? false)
                 <a href="{{ route('dblens.row.edit', ['connection' => $connection, 'table' => $table, 'rowKey' => $row_key]) }}"
                    class="px-3 py-1.5 bg-amber-500 text-white rounded text-sm hover:bg-amber-600">Edit</a>
@@ -36,6 +36,7 @@
             @endunless
         </div>
     </div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <tbody>
         @foreach ($columns as $c)
@@ -139,16 +140,17 @@
         @endforeach
         </tbody>
     </table>
+    </div>
 </div>
 
 @if (! empty($incoming_fks))
     <div class="space-y-3" x-data="{ relQ: '', relMatch(t, c) { if (this.relQ === '') return true; const s = this.relQ.toLowerCase(); return String(t).toLowerCase().includes(s) || String(c).toLowerCase().includes(s); } }">
-        <div class="px-1 flex items-center justify-between gap-2">
+        <div class="px-1 flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider">Related rows (incoming references)</h2>
             <input type="search" x-model="relQ"
                    placeholder="🔍 Filter table/column…"
                    @keydown.escape="relQ = ''"
-                   class="px-3 py-1.5 border border-slate-300 rounded text-sm mono w-56 focus:border-sky-400 focus:outline-none">
+                   class="px-3 py-1.5 border border-slate-300 rounded text-sm mono w-56 max-w-full focus:border-sky-400 focus:outline-none">
         </div>
 
         @foreach ($incoming_fks as $fk)

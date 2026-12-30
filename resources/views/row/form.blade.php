@@ -11,9 +11,9 @@
 
 @section('content')
 <div class="bg-white rounded shadow-sm border border-slate-200">
-    <div class="px-4 py-3 border-b flex items-center justify-between">
+    <div class="px-4 py-3 border-b flex items-center justify-between gap-2">
         <h1 class="font-semibold">
-            {{ $isEdit ? 'Edit row' : 'Insert row' }} · <span class="mono">{{ $table }}</span>
+            {{ $isEdit ? 'Edit row' : 'Insert row' }} · <span class="mono break-all">{{ $table }}</span>
         </h1>
         <a href="{{ $isEdit
             ? route('dblens.row.show', ['connection' => $connection, 'table' => $table, 'rowKey' => $row_key])
@@ -30,7 +30,7 @@
                 $name = $c['name'];
                 $type = strtolower($c['type']);
                 $isBinary = \MahmoudMhamed\DbLens\Support\Row::isBinary($row[$name] ?? null);
-                $old = $isBinary ? null : old("row.{$name}", $row[$name] ?? ($isEdit ? null : $c['default']));
+                $old = $isBinary ? null : old("row.{$name}", \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null) ?? ($isEdit ? null : $c['default']));
                 $isComputed = \MahmoudMhamed\DbLens\Services\SchemaInspector::isGenerated($c);
                 $isAutoInc = stripos((string) ($c['extra'] ?? ''), 'auto_increment') !== false;
                 $isPk = in_array($name, $primary_key, true);

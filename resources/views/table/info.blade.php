@@ -23,6 +23,7 @@
 
 <div class="mt-4 bg-white rounded shadow-sm border border-slate-200">
     <div class="px-4 py-3 border-b font-semibold">Table info</div>
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <tbody>
             <tr class="border-t"><td class="px-4 py-2 w-1/3 text-slate-500">Engine</td><td class="px-4 py-2 mono">{{ $info['engine'] ?? '—' }}</td></tr>
@@ -34,5 +35,6 @@
             <tr class="border-t"><td class="px-4 py-2 text-slate-500">Comment</td><td class="px-4 py-2">{{ $info['comment'] ?: '—' }}</td></tr>
         </tbody>
     </table>
+    </div>
 </div>
 @endsection

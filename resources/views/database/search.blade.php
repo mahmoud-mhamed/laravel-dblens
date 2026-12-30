@@ -3,7 +3,7 @@
 @section('content')
 <div class="bg-white rounded shadow-sm border border-slate-200 p-4 mb-4">
     <form method="GET" action="{{ route('dblens.search', ['connection' => $connection]) }}" class="flex gap-2">
-        <input type="text" name="q" value="{{ $term }}" autofocus placeholder="Search term…" class="flex-1 px-3 py-2 border border-slate-300 rounded">
+        <input type="text" name="q" value="{{ $term }}" autofocus placeholder="Search term…" class="flex-1 min-w-0 px-3 py-2 border border-slate-300 rounded">
         <button class="px-4 py-2 bg-sky-600 text-white rounded hover:bg-sky-700">Search</button>
     </form>
     <p class="text-xs text-slate-500 mt-2">Searches all text/char columns across every table.</p>
@@ -17,9 +17,9 @@
         </div>
         @forelse ($results as $tableName => $r)
             <div class="border-t">
-                <div class="px-4 py-2 bg-slate-50 flex items-center justify-between">
-                    <a href="{{ route('dblens.table.browse', ['connection' => $connection, 'table' => $tableName, 'search' => $term]) }}" class="mono text-sky-600 hover:underline">{{ $tableName }}</a>
-                    <span class="text-xs text-slate-500">{{ number_format($r['matches']) }} match(es)</span>
+                <div class="px-4 py-2 bg-slate-50 flex items-center justify-between gap-2">
+                    <a href="{{ route('dblens.table.browse', ['connection' => $connection, 'table' => $tableName, 'search' => $term]) }}" class="mono text-sky-600 hover:underline break-all">{{ $tableName }}</a>
+                    <span class="text-xs text-slate-500 whitespace-nowrap">{{ number_format($r['matches']) }} match(es)</span>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-xs">

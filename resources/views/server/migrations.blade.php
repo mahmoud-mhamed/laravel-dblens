@@ -9,7 +9,7 @@
 <div class="bg-white rounded shadow-sm border border-slate-200" x-data="{ q: '', only: '' }">
     <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2">
         <h1 class="font-semibold">Migrations</h1>
-        <div class="flex items-center gap-2 text-xs">
+        <div class="flex flex-wrap items-center gap-2 text-xs">
             <select x-model="only" class="px-2 py-1.5 border border-slate-300 rounded">
                 <option value="">All ({{ count($migrations) }})</option>
                 <option value="pending">Pending ({{ count($pending) }})</option>
@@ -21,6 +21,7 @@
     @unless ($installed)
         <p class="px-4 py-3 text-sm text-amber-800 bg-amber-50 border-b border-amber-200">This connection has no migrations table, so nothing has been migrated here.</p>
     @endunless
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left text-xs">
             <tr><th class="px-4 py-2">Migration</th><th class="px-4 py-2">Status</th><th class="px-4 py-2">Batch</th><th class="px-4 py-2">File</th></tr>
@@ -43,5 +44,6 @@
             @endforelse
         </tbody>
     </table>
+    </div>
 </div>
 @endsection

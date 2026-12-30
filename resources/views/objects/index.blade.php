@@ -16,6 +16,7 @@
             @if (empty($section['items']))
                 <div class="px-4 py-4 text-sm text-slate-400">No {{ strtolower($section['title']) }}.</div>
             @else
+                <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                     <thead class="bg-slate-50 text-slate-600 text-left text-xs">
                         <tr>
@@ -58,6 +59,7 @@
                         @endforeach
                     </tbody>
                 </table>
+                </div>
             @endif
         </div>
     @endforeach

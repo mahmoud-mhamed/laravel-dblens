@@ -32,6 +32,7 @@
 
             <div>
                 <div class="text-sm text-slate-600 mb-1">Columns</div>
+                <div class="overflow-x-auto">
                 <table class="w-full text-xs">
                     <thead class="text-slate-500">
                         <tr>
@@ -75,6 +76,7 @@
                         </template>
                     </tbody>
                 </table>
+                </div>
                 <button type="button" @click="add()" class="mt-2 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-sm rounded">+ Add column</button>
             </div>
         </div>

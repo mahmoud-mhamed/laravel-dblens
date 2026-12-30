@@ -20,6 +20,7 @@
         @if ($report['duplicates'] === [])
             <p class="px-4 py-3 text-sm text-slate-400">None found.</p>
         @else
+            <div class="overflow-x-auto">
             <table class="w-full text-sm mt-2">
                 <thead class="bg-slate-50 text-slate-600 text-left text-xs"><tr><th class="px-4 py-2">Table</th><th class="px-4 py-2">Index</th><th class="px-4 py-2">Already covered by</th></tr></thead>
                 <tbody>
@@ -32,6 +33,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </section>
 
@@ -46,6 +48,7 @@
             @if ($report['unused'] === [])
                 <p class="px-4 py-3 text-sm text-slate-400">None found.</p>
             @else
+                <div class="overflow-x-auto">
                 <table class="w-full text-sm mt-2">
                     <thead class="bg-slate-50 text-slate-600 text-left text-xs"><tr><th class="px-4 py-2">Table</th><th class="px-4 py-2">Index</th></tr></thead>
                     <tbody>
@@ -57,6 +60,7 @@
                         @endforeach
                     </tbody>
                 </table>
+                </div>
             @endif
         @endif
     </section>

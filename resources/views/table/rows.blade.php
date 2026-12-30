@@ -20,7 +20,6 @@
     $val = \MahmoudMhamed\DbLens\Support\Row::shown($row[$name] ?? null);
     $fk = $foreign_keys[$name] ?? null;
     $editable = ! $readOnly && $rk !== null && ! in_array($name, $primary_key, true);
-    if (is_bool($val)) $val = (int) $val;
     $text = $val === null ? null : \Illuminate\Support\Str::limit((string) $val, $truncate);
 @endphp
 <td class="v{{ $editable ? ' e' : '' }}">@if ($text === null)<i>NULL</i>@elseif ($fk && $val !== '' && $val !== \MahmoudMhamed\DbLens\Support\MaskedColumns::TEXT)<a href="{{ $fkBase[$name] . rawurlencode(rawurlencode(json_encode([$fk['foreign_column'] => $val]))) }}">{{ $text }}</a>@else{{ $text }}@endif</td>

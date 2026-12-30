@@ -1,4 +1,5 @@
-<aside class="w-72 bg-slate-900 text-slate-100 flex flex-col sticky top-0 h-screen z-40" x-data="{ q: '' }">
+<aside id="dblens-menu" class="w-72 max-w-[85vw] shrink-0 bg-slate-900 text-slate-100 flex flex-col fixed md:sticky top-0 left-0 h-screen z-50 md:z-40 md:visible md:translate-x-0 transition-transform"
+       :class="menu ? '' : 'invisible -translate-x-full'" x-data="{ q: '' }">
     <div class="px-4 py-3 border-b border-slate-700 flex items-center justify-between">
         <a href="{{ route('dblens.database.show', ['connection' => $connection]) }}" class="font-bold text-lg">🔍 DbLens</a>
         <span class="text-xs text-slate-400 mono">{{ $connection }}</span>

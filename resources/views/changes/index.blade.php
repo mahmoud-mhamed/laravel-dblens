@@ -20,6 +20,7 @@
     @if (! config('dblens.undo.enabled', true))
         <p class="px-4 py-3 text-sm text-amber-800 bg-amber-50 border-b border-amber-200">Undo is turned off, so new changes aren't recorded.</p>
     @endif
+    <div class="overflow-x-auto">
     <table class="w-full text-sm">
         <thead class="bg-slate-50 text-slate-600 text-left text-xs">
             <tr><th class="px-4 py-2">When</th><th class="px-4 py-2">Who</th><th class="px-4 py-2">What</th><th class="px-4 py-2">Values</th><th class="px-4 py-2"></th></tr>
@@ -69,5 +70,6 @@
             @endforelse
         </tbody>
     </table>
+    </div>
 </div>
 @endsection

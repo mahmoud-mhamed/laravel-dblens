@@ -33,6 +33,7 @@
     @elseif ($with)
         <section class="bg-white rounded shadow-sm border border-slate-200">
             <h2 class="px-4 py-3 border-b font-semibold">{{ count($lines) }} difference(s)</h2>
+            <div class="overflow-x-auto">
             <table class="w-full text-sm">
                 <tbody>
                     {{-- Not $table: the layout takes that for the page's table. --}}
@@ -45,6 +46,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         </section>
         <section class="bg-white rounded shadow-sm border border-slate-200" x-data="{ copied: false }">
             <div class="px-4 py-3 border-b flex items-center justify-between">

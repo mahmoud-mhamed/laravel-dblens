@@ -184,3 +184,13 @@ it('paginates with its own view, whatever the host app uses', function () {
 it('says why a foreign key could not be dropped', function () {
     $this->delete('/dblens/sqlite/t/users/fk/any', ['confirm' => 1])->assertRedirect()->assertSessionHas('dblens.error', fn ($e) => str_contains($e, 'SQLite'));
 });
+
+it('keeps wide tables from widening the page on a phone', function () {
+    foreach (Symfony\Component\Finder\Finder::create()->files()->in(__DIR__ . '/../../resources/views')->name('*.blade.php') as $view) {
+        // The first is inside a popup of fixed width, the second scrolls in a box of its own.
+        if (in_array($view->getRelativePathname(), ['table/cell-editor.blade.php', 'table/browse.blade.php'], true)) continue;
+        preg_match_all('/^.*\n(?= *<table)/m', $view->getContents(), $before);
+        foreach ($before[0] as $line) expect($line)->toMatch('/overflow-(x-|y-)?auto/', $view->getRelativePathname());
+    }
+    $this->get('/dblens/sqlite')->assertSee('aria-controls="dblens-menu"', false)->assertSee('id="dblens-menu"', false);
+});

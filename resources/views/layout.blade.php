@@ -28,7 +28,9 @@
     <link rel="stylesheet" href="{{ \MahmoudMhamed\DbLens\Http\Controllers\AssetController::url('style') }}">
 </head>
 <body class="bg-slate-100 text-slate-800">
-<div class="flex items-start">
+<div class="flex items-start" x-data="{ menu: false }" @keydown.escape.window="menu = false">
+    {{-- Below 768 px the sidebar is a drawer, opened from the top bar. --}}
+    <div x-show="menu" x-cloak @click="menu = false" class="fixed inset-0 z-40 bg-black/50 md:hidden"></div>
     @include('dblens::partials.sidebar')
 
     <main class="flex-1 min-w-0">

@@ -40,7 +40,7 @@
         if ($access->export() || $access->import()) array_splice($quick, -1, 0, [['📦', 'Transfers', 'Background exports and imports', route('dblens.transfers.index', ['connection' => $connection]), 'emerald']]);
         if (! $access->sql()) array_shift($quick);
     @endphp
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mb-4">
         @foreach ($quick as [$icon, $title, $desc, $url, $color])
             <a href="{{ $url }}"
                class="group bg-white rounded shadow-sm border border-slate-200 p-3 flex items-center gap-3 hover:border-{{ $color }}-400 hover:shadow transition">
@@ -54,7 +54,7 @@
     </div>
 
     {{-- ─── Database stats ──────────────────────────────────────── --}}
-    <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
         <div class="bg-white rounded shadow-sm border border-slate-200 p-3">
             <div class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Tables</div>
             <div class="text-2xl font-bold mono mt-1">{{ number_format(count($tables)) }}</div>
@@ -98,10 +98,10 @@
 
     <div class="bg-white rounded shadow-sm border border-slate-200" x-data="dbLensTablesList({{ json_encode(array_column($tables, 'name')) }})">
         <div class="px-4 py-3 border-b flex items-center justify-between gap-3 flex-wrap">
-            <h1 class="font-semibold">Tables in <span class="mono">{{ $database }}</span></h1>
+            <h1 class="font-semibold">Tables in <span class="mono break-all">{{ $database }}</span></h1>
             <input type="text" x-model="tableSearch" placeholder="🔍 Search tables…"
                    class="flex-1 min-w-[180px] max-w-md px-3 py-1.5 border border-slate-300 rounded text-sm">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm text-slate-500 mr-2">
                     <span x-show="tableSearch === ''">{{ count($tables) }} table(s)</span>
                     <span x-show="tableSearch !== ''" x-cloak>
@@ -124,6 +124,7 @@
                 @endif
             </div>
         </div>
+        <div class="overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="bg-slate-50 text-slate-600 text-left">
                 <tr>
@@ -186,6 +187,7 @@
                 </tr>
             </tbody>
         </table>
+        </div>
     </div>
 
     {{-- ─── Advanced Export Modal ───────────────────────────────── --}}

@@ -31,6 +31,7 @@
             <p class="px-4 py-3 text-sm text-slate-400" x-show="! idle">Nothing is running in this database right now.</p>
         @endif
         @if (! empty($running['rows']))
+            <div class="overflow-x-auto">
             <table class="w-full text-sm">
                 <thead class="bg-slate-50 text-slate-600 text-left text-xs">
                     <tr><th class="px-4 py-2">Session</th><th class="px-4 py-2">User</th><th class="px-4 py-2">Time</th><th class="px-4 py-2">State</th><th class="px-4 py-2">Query</th>@if ($canStop)<th class="px-4 py-2"></th>@endif</tr>
@@ -62,6 +63,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </section>
 
@@ -81,6 +83,7 @@
         @elseif ($slow['rows'] === [])
             <p class="px-4 py-3 text-sm text-slate-400">No statistics for this database yet.</p>
         @else
+            <div class="overflow-x-auto">
             <table class="w-full text-sm">
                 <thead class="bg-slate-50 text-slate-600 text-left text-xs">
                     <tr><th class="px-4 py-2">Query</th><th class="px-4 py-2 text-right">Calls</th><th class="px-4 py-2 text-right">Average</th><th class="px-4 py-2 text-right">Slowest</th><th class="px-4 py-2 text-right">Total</th><th class="px-4 py-2 text-right" title="Rows examined, returned or pages read per call, depending on the server">Rows / call</th></tr>
@@ -98,6 +101,7 @@
                     @endforeach
                 </tbody>
             </table>
+            </div>
         @endif
     </section>
 </div>

@@ -1,5 +1,6 @@
-<div class="bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between">
-    <div class="text-sm flex items-center gap-2 min-w-0">
+<div class="bg-white border-b border-slate-200 px-4 py-2 flex flex-wrap items-center justify-between gap-y-1">
+    <div class="text-sm flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+        <button type="button" @click="menu = true" :aria-expanded="menu" aria-controls="dblens-menu" aria-label="Menu" class="md:hidden px-2 py-1 -ml-2 rounded text-slate-600 hover:bg-slate-100">☰</button>
         @php $tenant = app(\MahmoudMhamed\DbLens\Services\TenancyManager::class)->current(); @endphp
         @if ($tenant)
             <span class="inline-flex items-center gap-1 px-2 py-0.5 bg-violet-100 text-violet-800 rounded-full text-xs mono"
@@ -9,7 +10,7 @@
             </span>
             <span class="text-slate-300">·</span>
         @endif
-        <a href="{{ route('dblens.database.show', ['connection' => $connection]) }}" class="text-sky-600 hover:underline">{{ $database }}</a>
+        <a href="{{ route('dblens.database.show', ['connection' => $connection]) }}" class="text-sky-600 hover:underline break-all">{{ $database }}</a>
         @isset($table)
             <span class="text-slate-400 mx-1">/</span>
             <span class="mono font-semibold">{{ $table }}</span>

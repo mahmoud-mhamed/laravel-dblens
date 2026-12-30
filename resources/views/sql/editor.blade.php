@@ -8,12 +8,12 @@
                   data-sql-editor="{{ $driver }}" data-schema-url="{{ route('dblens.sql.schema', ['connection' => $connection]) }}"
                   class="w-full p-3 mono text-sm focus:outline-none"
                   placeholder="SELECT * FROM users LIMIT 10;">{{ old('sql', $sql) }}</textarea>
-        <div class="px-3 py-2 bg-slate-50 border-t flex items-center justify-between">
+        <div class="px-3 py-2 bg-slate-50 border-t flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs text-slate-500">
                 {{ $access->sqlWrites() ? '✏️ Writes ENABLED' : '🔒 Read-only' }}
                 · max {{ config('dblens.sql_editor.max_rows', 1000) }} rows
             </span>
-            <div class="flex gap-2" x-data>
+            <div class="flex flex-wrap gap-2" x-data>
                 <input type="text" name="name" maxlength="120" placeholder="Name to save as…" aria-label="Name to save this query as"
                        @keydown.enter.prevent="$refs.save.click()"
                        class="px-2 py-1.5 border border-slate-300 rounded text-sm w-44">

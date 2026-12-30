@@ -34,17 +34,17 @@
             <div class="min-w-0">
                 <h1 class="text-2xl font-bold tracking-tight flex items-center gap-2">
                     <span>🔍</span> DbLens
-                    <span class="text-xs font-semibold text-slate-500 bg-white border border-slate-200 rounded-full px-2 py-0.5 align-middle">v{{ $version ?? 'dev' }}</span>
+                    <span class="text-xs font-semibold text-slate-500 bg-white border border-slate-200 rounded-full px-2 py-0.5 align-middle">{{ ctype_digit($version[0]) ? 'v' : '' }}{{ $version }}</span>
                 </h1>
                 <p class="text-slate-600 text-sm mt-2 max-w-2xl leading-relaxed">
                     A phpMyAdmin-style browser for your Laravel database — built as a small Blade + Alpine package.
-                    Browse tables, edit rows inline, run SQL, manage schema, view the ER diagram, and explore
-                    views/triggers/procedures, all without leaving your app.
+                    Browse tables, edit rows inline and undo it, run SQL, manage and compare schemas, view the ER diagram,
+                    and see what the server is doing, all without leaving your app.
                 </p>
                 <div class="flex flex-wrap gap-2 mt-3 text-xs">
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">Laravel 10 → 13</span>
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">PHP 8.1+</span>
-                    <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">MySQL · PostgreSQL · SQLite · SQL Server</span>
+                    <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">MySQL · MariaDB · PostgreSQL · SQLite</span>
                     <span class="px-2 py-1 bg-white border border-slate-200 rounded-full font-semibold text-slate-600">Tailwind · Alpine.js</span>
                 </div>
             </div>
@@ -79,7 +79,7 @@
                 {{ $access->readOnly() ? 'READ-ONLY' : 'READ / WRITE' }}
             </div>
             <div class="text-xs text-slate-500">
-                SQL writes: {{ config('dblens.sql_editor.allow_writes') ? 'on' : 'off' }}
+                SQL writes: {{ $access->sqlWrites() ? 'on' : 'off' }}
             </div>
         </div>
     </div>
@@ -101,6 +101,9 @@
                         ['Password gate',        $passwordSet ? 'set' : 'not set',                                  $passwordSet ? 'emerald' : 'slate'],
                         ['Gate ability',         $gateAbility ?: '—',                                               $gateAbility && ! $gateRegistered ? 'amber' : null],
                         ['Gate registered',      $gateAbility ? ($gateRegistered ? 'yes' : 'no (using default)') : '—', null],
+                        ['Abilities',            implode(' · ', array_keys(array_filter((array) config('dblens.abilities', [])))) ?: 'none', null],
+                        ['Hidden tables',        count((array) config('dblens.hidden_tables', [])) ?: 'none',                  null],
+                        ['Masked columns',       implode(' · ', (array) config('dblens.masked_columns', [])) ?: 'none',        null],
                         ['Throttle',             config('dblens.throttle.enabled', true) ? config('dblens.throttle.attempts').' / '.config('dblens.throttle.minutes').' min' : 'off', null],
                         ['Enabled in local',     config('dblens.enable_local') ? 'yes' : 'no',                      null],
                         ['Enabled in production', config('dblens.enable_production') ? 'yes' : 'no',                config('dblens.enable_production') && app()->environment('production') ? 'amber' : null],
@@ -238,15 +241,19 @@
 
             [$roVal, $roTone]       = $onOff($access->readOnly(), true);
             [$cdVal, $cdTone]       = $onOff(config('dblens.confirm_destructive', true));
-            [$truncVal, $truncTone] = $onOff(config('dblens.allow_truncate'), true);
-            [$delAllVal, $delAllTone] = $onOff(config('dblens.allow_delete_all'), true);
-            [$dropVal, $dropTone]   = $onOff(config('dblens.allow_drop_table'), true);
-            [$expVal, $expTone]     = $onOff(config('dblens.allow_export', true));
-            [$impVal, $impTone]     = $onOff(config('dblens.allow_import', true));
+            [$truncVal, $truncTone] = $onOff($access->flag('allow_truncate', false), true);
+            [$delAllVal, $delAllTone] = $onOff($access->flag('allow_delete_all', false), true);
+            [$dropVal, $dropTone]   = $onOff($access->flag('allow_drop_table', false), true);
+            [$expVal, $expTone]     = $onOff($access->flag('allow_export'));
+            [$impVal, $impTone]     = $onOff($access->flag('allow_import'));
+            [$genVal, $genTone]     = $onOff($access->flag('allow_generate'));
+            [$killVal, $killTone]   = $onOff($access->flag('allow_kill'));
+            [$maskVal, $maskTone]   = $onOff(config('dblens.mask_exports', true));
+            [$undoVal, $undoTone]   = $onOff(config('dblens.undo.enabled', true));
             [$hashVal, $hashTone]   = $onOff(config('dblens.auto_hash', true));
 
-            [$sqlEnVal, $sqlEnTone] = $onOff(config('dblens.sql_editor.enabled', true));
-            [$sqlWrVal, $sqlWrTone] = $onOff(config('dblens.sql_editor.allow_writes'), true);
+            [$sqlEnVal, $sqlEnTone] = $onOff($access->flag('sql_editor.enabled'));
+            [$sqlWrVal, $sqlWrTone] = $onOff($access->sqlWrites(), true);
 
             $cards = [
                 ['🔐', 'Permissions & safety', [
@@ -257,13 +264,27 @@
                     ['Allow drop table',    $dropVal,  $dropTone],
                     ['Allow export',        $expVal,   $expTone],
                     ['Allow import',        $impVal,   $impTone],
+                    ['Allow fake rows',     $genVal,   $genTone],
+                    ['Allow stopping queries', $killVal, $killTone],
+                    ['Mask exports',        $maskVal,  $maskTone],
                     ['Auto-hash columns',   $hashVal,  $hashTone],
                 ]],
                 ['⚡', 'SQL editor', [
                     ['Enabled',      $sqlEnVal, $sqlEnTone],
                     ['Allow writes', $sqlWrVal, $sqlWrTone],
                     ['Max rows',     $fmtNum((int) config('dblens.sql_editor.max_rows', 1000)),    null],
+                    ['Max rows to download', $fmtNum((int) config('dblens.sql_editor.export_max_rows', 100000)), null],
                     ['Timeout',      config('dblens.sql_editor.timeout_seconds', 30) . 's',         null],
+                    ['History',      ((int) config('dblens.sql_editor.history', 50)) > 0 ? $fmtNum((int) config('dblens.sql_editor.history', 50)) . ' queries' : 'off', null],
+                ]],
+                ['↩️', 'Undo & background work', [
+                    ['Undo',            $undoVal, $undoTone],
+                    ['Changes kept',    $fmtNum((int) config('dblens.undo.keep', 100)),                          null],
+                    ['Rows per change', $fmtNum((int) config('dblens.undo.max_rows', 500)) . ' max',             null],
+                    ['Storage disk',    config('dblens.storage.disk') ?: config('filesystems.default'),          null],
+                    ['Queue connection', config('dblens.background.connection') ?: config('queue.default'),      null],
+                    ['Time limit',      $fmtNum((int) config('dblens.background.timeout', 3600)) . 's',          null],
+                    ['Files kept',      $fmtNum((int) config('dblens.background.keep_hours', 24)) . ' hours',    null],
                 ]],
                 ['🗂', 'Browse & rows', [
                     ['Rows per page',       $fmtNum((int) config('dblens.browse.per_page', 30)),               null],
@@ -383,30 +404,31 @@
         <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3 px-1">Features</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             @foreach ([
-                ['🗂', 'Table browser', 'Paginated rows with per-column inline filters, row-preview popover (search + not-null toggle), sort, search, bulk delete, bulk edit, duplicate & copy-as-JSON/INSERT. Remembers each table\'s view (per_page + filters).'],
+                ['🗂', 'Table browser', 'Paginated rows with per-column inline filters, row-preview popover (search + not-null toggle), sort, search, bulk delete, bulk edit, duplicate & copy-as-JSON/INSERT. Computed columns are never written. Remembers each table\'s view (per_page + filters).'],
                 ['✏️', 'Inline cell editor', 'Double-click any cell to edit in place — text, numbers, dates, enums, FK lookups, JSON modal with format/minify/validate, NULL button.'],
-                ['↩️', 'Undo', 'Puts back edited and deleted rows, bulk and cascading ones included.'],
-                ['👥', 'Permissions', 'One Gate ability per operation, stricter settings per connection, and hidden tables.'],
-                ['⚖️', 'Compare structures', 'With another connection or with your migrations, and the migration for the difference.'],
-                ['📈', 'Activity & indexes', 'Running and slowest queries, duplicate and unused indexes.'],
-                ['⏳', 'Background transfers', 'Large exports and imports in a queued job, with progress.'],
+                ['↩️', 'Undo', 'Recent changes lists edits and deletes, and puts one back as a whole — bulk and cascading ones included. Old values are kept encrypted.'],
+                ['👥', 'Permissions', 'One Gate ability per operation (view, edit, schema, sql, export), stricter settings per connection, and hidden tables.'],
+                ['⚖️', 'Compare structures', 'With another connection here, or with each of your migrations in dblens:diff, which creates no database for it. Writes the migration for the difference.'],
+                ['📈', 'Server reports', 'Running queries with a button to stop one, the slowest ones, duplicate and unused indexes, and migrations that ran or are pending.'],
+                ['⏳', 'Background transfers', 'Large exports and imports in a queued job, with a progress page. Files are private to each user.'],
+                ['🙈', 'Masked columns', 'Passwords and tokens never reach the browser: not in tables, search, exports, copied rows or the activity page.'],
                 ['🪶', 'Soft-delete aware', 'Rows with `deleted_at` highlighted red across browse + tree; one-click "Not deleted" filter, soft-delete option in confirm dialog, ↩ restore button.'],
                 ['🌳', 'Tree view', 'Hierarchical view for self-referential tables with per-node child search, jump-to-row, browse-children buttons, expand/collapse all.'],
                 ['🧱', 'Schema editor', 'Add / rename / drop columns and indexes, manage foreign keys, drop or truncate tables. Validated via FormRequest.'],
-                ['⚡', 'SQL editor', 'Run any query with row-limit safety. EXPLAIN button for driver-aware query plans.'],
+                ['⚡', 'SQL editor', 'Highlighting and completion, history and saved queries, EXPLAIN, and results as CSV or JSON. Limits on rows and time; read-only unless you allow writes.'],
                 ['🔗', 'Smart cell viewer', 'JSON tree, image preview (URL/base64), markdown, XML, URL detection — all rendered on the row page.'],
                 ['🔁', 'Related rows', 'Row page shows actual related rows from each incoming FK with one-click navigation, not just counts.'],
                 ['🗺️', 'ER diagram', 'Interactive zoom/pan/drag map; click arrows for FK details; star a table to focus, related-only mode auto-arranges neighbors.'],
                 ['📁', 'Saved ER views', 'Persist a fully laid-out diagram (positions, zoom, toggles, active table) as JSON and reload in one click.'],
                 ['🧩', 'DB objects', 'Browse views, stored routines, triggers, events. Drop them from the UI.'],
-                ['📜', 'Activity log', 'Records every write through spatie/laravel-activitylog — row CRUD, DDL, SQL, imports — with structured enrichment (request/device/performance/app/session/execution) matching the spatie-activitylog-browse shape.'],
+                ['📜', 'Activity log', 'Records writes through spatie/laravel-activitylog, with the request, device and session they came from, in the shape spatie-activitylog-browse shows.'],
                 ['🏢', 'Multi-tenancy', 'Auto-detects stancl/tenancy. Shows current tenant in the topbar and browses its DB transparently when routes run in tenant context.'],
-                ['📥', 'Import / export', 'Per-table CSV / JSON / SQL export, CSV / SQL import. Configurable size cap on SQL dumps.'],
+                ['📥', 'Import / export', 'CSV / JSON / SQL export of a table, of its filtered rows, or of the whole database. CSV / SQL import, with a size cap on SQL dumps.'],
                 ['🎲', 'Fake data generator', 'Insert N Faker rows from the browse screen — type/name-aware values, FK columns reuse existing referenced ids, integer & decimal ranges and enums respected. Plus make-model / make-factory / make-seeder commands.'],
-                ['🛡', 'Permissions', 'Read-only mode, per-action allow flags (truncate, drop, export, import), `viewDbLens` gate, login throttle.'],
+                ['🛡', 'Read-only mode', 'Refuses every write. SQL is checked twice: by its text, then by the database itself. Truncate, drop and delete-all have flags of their own, off by default.'],
                 ['🩺', 'Friendly errors', 'Misconfigured drivers (e.g. wrong port/driver) render a clean 503 page instead of a stack trace.'],
-                ['🎛', 'Drivers', 'MySQL, PostgreSQL, SQLite, and SQL Server drivers behind a shared interface with `castToText` + approximate-count abstractions.'],
-                ['🧪', 'Tested', 'Pest + Orchestra Testbench; SQLite in-memory for unit and feature coverage.'],
+                ['🎛', 'Drivers', 'MySQL / MariaDB, PostgreSQL and SQLite behind one interface. A SQL Server driver is included, but nothing tests it.'],
+                ['🧪', 'Tested', 'Pest + Orchestra Testbench on Laravel 10 to 13, with SQLite and with a real database server.'],
             ] as $feat)
                 <div class="bg-white border border-slate-200 rounded p-4 hover:border-sky-300 hover:shadow transition">
                     <div class="text-2xl">{{ $feat[0] }}</div>
@@ -436,6 +458,10 @@
             <div class="px-4 py-3">
                 <code class="text-sky-700 mono">php artisan dblens:activitylog-install</code>
                 <div class="text-xs text-slate-500 mt-1">Add composite indexes on the spatie <code class="mono">activity_log</code> table for fast browsing.</div>
+            </div>
+            <div class="px-4 py-3">
+                <code class="text-sky-700 mono">php artisan dblens:diff {connection?}</code>
+                <div class="text-xs text-slate-500 mt-1">Check a database against each of your migrations, or against another connection with <code class="mono">--with=other</code>. <code class="mono">--write</code> writes the migration, <code class="mono">--fail</code> is for CI.</div>
             </div>
             <div class="px-4 py-3">
                 <code class="text-sky-700 mono">php artisan dblens:make-migration {table}</code>

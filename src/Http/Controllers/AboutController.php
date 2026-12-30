@@ -2,6 +2,7 @@
 
 namespace MahmoudMhamed\DbLens\Http\Controllers;
 
+use Composer\InstalledVersions;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use MahmoudMhamed\DbLens\Services\ActivityLogger;
@@ -85,9 +86,10 @@ class AboutController extends Controller
 
     protected function packageVersion(): string
     {
-        $composer = dirname(__DIR__, 3).'/composer.json';
-        if (! is_file($composer)) return 'dev';
-        $data = json_decode((string) file_get_contents($composer), true);
-        return (string) ($data['version'] ?? 'dev');
+        try {
+            return ltrim((string) InstalledVersions::getPrettyVersion('mahmoud-mhamed/laravel-dblens'), 'v') ?: 'dev';
+        } catch (\OutOfBoundsException) {
+            return 'dev'; // The package's own checkout.
+        }
     }
 }

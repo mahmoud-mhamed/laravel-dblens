@@ -23,6 +23,7 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - ↕️ Column sort, server-side pagination, configurable per-page
 - ⚡ **Approximate row count** on huge tables — uses engine stats instead of `COUNT(*)` (threshold configurable)
 - 🙈 Mask sensitive columns (`password`, `remember_token`, …) by name — see [Masked columns](#masked-columns)
+- 🧮 Computed columns (`GENERATED`) are shown but never written: not by forms, copies, imports or dumps. Binary values are shown by their size
 
 ### Row CRUD
 - ✏️ Insert / edit / delete rows (icon-only action column)
@@ -30,7 +31,9 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 🧠 **Smart cell content viewer** on the row page — collapsible JSON tree, image preview (URL/base64), Markdown, XML, URL detection
 - 🔁 **Related rows panel** on the row page — for every incoming FK, fetches the actual related rows (configurable preview limit) with one-click navigation
 - 📋 Auto-generated forms from column metadata
-- 🗑️ Bulk delete from the browse view (checkboxes + select-all)
+- 🗑️ Bulk delete, and bulk edit of one column, from the browse view (checkboxes + select-all)
+- ⧉ Duplicate a row, or copy it as JSON or as an `INSERT` statement
+- 🎲 Generate up to 1,000 fake rows with Faker, by each column's type and name; foreign keys get existing values
 - ↩️ **Undo** — edits and deletes are listed under *Recent changes* and can be put back. See [Undo](#undo)
 - 🛡️ Read-only mode flag disables every write path
 - 💥 Destructive ops require a confirmation flag + JS confirm dialog
@@ -40,7 +43,7 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 - 🔑 Add / drop indexes (single or composite, unique or not)
 - 🔗 Add / drop foreign keys (with `ON UPDATE` / `ON DELETE` actions)
 - 🏗️ Create tables (wizard with auto-increment + composite primary keys)
-- 🪪 Rename table / Truncate / Drop table
+- 🪪 Rename table / Truncate / Delete all rows / Drop table
 
 ### SQL editor
 - ⚡ Run arbitrary SQL with timing + row-count display
@@ -81,20 +84,19 @@ A phpMyAdmin-style database browser & manager for Laravel — built with Blade, 
 
 ### Multi-tenancy (stancl/tenancy)
 - 🏢 Auto-detects an initialized tenant via [stancl/tenancy](https://tenancy-docs.com) and shows a violet pill in the topbar (`🏢 acme #t-42 · acme.app.test`)
-- 🗂️ Browses the dynamic `tenant` connection naturally — no extra config when DbLens routes are registered inside the tenant route group
+- 🗂️ Browses the dynamic `tenant` connection of the tenant that the request belongs to
 - 🧠 Silently no-ops when the package isn't installed
 
-**Setup:** register DbLens routes inside the tenant context. In `routes/tenant.php`:
+**Setup:** name the middleware that identifies the tenant. DbLens runs it before `auth`, so users are looked up in the tenant's database:
 
 ```php
-Route::middleware([
-    \Stancl\Tenancy\Middleware\InitializeTenancyByDomain::class,
-    \Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains::class,
-])->group(function () {
-    // DbLens auto-registers under /dblens for any group it's mounted in.
-    // No code needed — the package's service provider already loaded its
-    // routes against the current route() context.
-});
+// config/dblens.php
+'tenancy' => [
+    'identification_middleware' => [
+        \Stancl\Tenancy\Middleware\InitializeTenancyByDomain::class,
+        \Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains::class,
+    ],
+],
 ```
 
 Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config) so DbLens opens the tenant DB by default.
@@ -121,6 +123,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - `php artisan dblens:publish-config` — publish only the config file to `config/dblens.php` (add `--force` to overwrite an existing one)
 - `php artisan dblens:make-migration {table}` — generate a Laravel migration from an existing table (columns + indexes + FKs)
 - `php artisan dblens:diff {connection?}` — checks a database against each of the app's migrations; `--with=other` compares with another connection, `--write` writes the migration, `--fail` exits with an error for CI. See [Comparing structures](#comparing-structures)
+- `php artisan dblens:activitylog-install` — add indexes to spatie's `activity_log` table, so that browsing it stays fast
 - `php artisan dblens:make-model {table}` — generate an Eloquent model (`$fillable`, `$casts`, timestamps, SoftDeletes)
 - `php artisan dblens:make-factory {table}` — generate a model factory with Faker definitions inferred per column
 - `php artisan dblens:make-seeder {table} --count=50` — generate a seeder that creates rows via the model factory
@@ -130,7 +133,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - 🛂 Laravel **Gate** authorization (`viewDbLens`)
 - 🪣 **Request throttle** per user and IP, built on Laravel's rate limiter (uses your cache store)
 - 📦 CSS and JS ship with the package — nothing is loaded from a CDN
-- 🔐 `read_only` flag that disables every mutation, regardless of route — see [Read-only mode](#read-only-mode)
+- 🔐 `read_only` flag that disables every write to the database — see [Read-only mode](#read-only-mode)
 - 👥 One Gate ability per operation, settings per connection, and hidden tables — see [Permissions](#permissions)
 - ✅ Explicit confirmation flag required for destructive operations
 - 🎯 Allowlist of permitted DB connections (`config('dblens.connections.allowed')`)
@@ -141,6 +144,7 @@ Set `DBLENS_DEFAULT_CONNECTION=tenant` (or use the `connections.default` config)
 - MySQL / MariaDB
 - PostgreSQL (limited DDL export — data only in full-DB dump)
 - SQLite (limited schema mutations — many `ALTER` ops require table rebuild)
+- SQL Server (a driver is included, but nothing tests it)
 
 ---
 
@@ -166,13 +170,7 @@ The service provider is auto-registered via Laravel's package discovery — no m
 php artisan dblens:install
 ```
 
-This single command publishes both the config and the views (equivalent to running the two `vendor:publish` commands below).
-
-To overwrite already-published files:
-
-```bash
-php artisan dblens:install --force
-```
+It publishes the config, checks the environment and lists your connections. Add `--views` to publish the views as well, and `--force` to overwrite files that were published before.
 
 ### 3. Visit DbLens
 
@@ -180,7 +178,16 @@ php artisan dblens:install --force
 https://your-app.test/dblens
 ```
 
-You'll be redirected to the default connection's database page. In `local` it works out of the box; for other environments, see [Authorization](#authorization).
+You'll be redirected to the default connection's database page. For environments other than `local`, see [Authorization](#authorization).
+
+The routes use the `web` and `auth` middleware, so your app needs a route named `login`. Without one you get *Route [login] not defined*: set `viewer.middleware` to `['web']` in `config/dblens.php`, and `DBLENS_PASSWORD` if others can reach the app.
+
+### Upgrading from 1.1
+
+- Add the new keys to a config file you published before, or publish it again. Whole sections that are missing (`abilities`, `undo`, `background`, `storage`, `hidden_tables`) get their defaults.
+- **Delete all rows** is now off unless `allow_delete_all` (`DBLENS_ALLOW_DELETE_ALL`) is on. In 1.1 a config without that key allowed it.
+- Publish the views again if you had published them. They changed together with the controllers.
+- Undo is on. It keeps the old values of edited and deleted rows, encrypted, on your default disk. See [Undo](#undo).
 
 ---
 
@@ -282,19 +289,35 @@ return [
     // Throttle (Laravel's rate limiter, kept in your cache store)
     'throttle' => ['enabled' => true, 'attempts' => 120, 'minutes' => 1],
 
+    // One Gate ability per operation; null = everyone who gets in. See "Permissions"
+    'abilities' => ['view' => null, 'edit' => null, 'schema' => null, 'sql' => null, 'export' => null],
+
     // Connections
     'connections' => [
         'allowed' => [],                    // empty = allow all from config/database.php
         'default' => env('DBLENS_DEFAULT_CONNECTION', env('DB_CONNECTION', 'mysql')),
+        'settings' => [],                   // stricter settings for single connections
     ],
+
+    // Tables to leave out everywhere, such as 'telescope_*'
+    'hidden_tables' => [],
 
     // SQL editor
     'sql_editor' => [
         'enabled' => true,
         'allow_writes' => env('DBLENS_SQL_WRITES', false),
         'max_rows' => 1000,
+        'export_max_rows' => 100000,        // rows in a downloaded result
+        'history' => 50,                    // queries remembered per user; 0 keeps none
         'timeout_seconds' => 30,
     ],
+
+    // Where undo data, saved queries and background exports are kept
+    'storage' => ['disk' => null, 'path' => 'dblens'],      // null = filesystems.default
+
+    'background' => ['connection' => null, 'queue' => null, 'timeout' => 3600, 'keep_hours' => 24],
+
+    'undo' => ['enabled' => env('DBLENS_UNDO', true), 'keep' => 100, 'max_rows' => 500],
 
     // Browse
     'browse' => [
@@ -324,11 +347,12 @@ return [
 | `DBLENS_PATH` | `dblens` | URL prefix |
 | `DBLENS_DOMAIN` | — | Mount on a subdomain |
 | `DBLENS_DEFAULT_CONNECTION` | `DB_CONNECTION` | Pre-selected connection |
-| `DBLENS_SQL_WRITES` | `false` | Allow INSERT/UPDATE/DELETE/ALTER in the SQL editor |
+| `DBLENS_SQL_WRITES` | `false` | Allow writing in the SQL editor |
 | `DBLENS_ALLOW_TRUNCATE` / `_DROP_TABLE` / `_DELETE_ALL` | `false` | Allow emptying and dropping tables |
 | `DBLENS_ALLOW_EXPORT` / `_IMPORT` / `_GENERATE` / `_KILL` | `true` | Allow exports, imports, fake rows, and stopping queries |
 | `DBLENS_UNDO` | `true` | Keep old values so edits and deletes can be undone |
 | `DBLENS_MASK_EXPORTS` | `true` | Leave masked columns out of exports. Turn off for a full backup. |
+| `DBLENS_AUTO_HASH` | `true` | Hash a value written to a column that its model casts as `hashed`, unless it is a hash already |
 | `DBLENS_PASSWORD` | — | Dashboard password (bcrypt hash recommended). When unset, the password gate is skipped. |
 | `DBLENS_LOG_ACTIVITY` | `auto` | Activity log integration: `true` / `false` / `auto` (auto-enable when spatie/laravel-activitylog is installed and its table exists) |
 | `DBLENS_LOG_CONNECTION` | — | DB connection used by activity log writes (defaults to spatie's `activitylog.database_connection`) |
@@ -460,6 +484,7 @@ Before the dashboard edits or deletes a row, it keeps what the row held. *Recent
 
 - The values are encrypted with `APP_KEY` on `storage.disk`, masked columns included. The page shows those as dots.
 - Not covered: truncate, delete-all, schema changes, imports, the SQL editor, and rows that the database deletes itself through `ON DELETE CASCADE`. The page says so when that happened.
+- Columns the database computes follow by themselves. Binary values are put back too.
 - `undo.keep` (100) changes are kept per database, and one of more than `undo.max_rows` (500) rows can't be undone. `DBLENS_UNDO=false` turns it off.
 
 ---
@@ -468,7 +493,10 @@ Before the dashboard edits or deletes a row, it keeps what the row held. *Recent
 
 *Run in background* in the export dialog and on the import page queues a job and shows its progress under *Transfers*. Each user only sees their own, and files are removed after `background.keep_hours` (24).
 
-- Run a worker: `php artisan queue:work --timeout=3600`. Keep the queue connection's `retry_after` above `background.timeout`. With the `sync` driver the work runs right after the page has loaded.
+- Run a worker: `php artisan queue:work --timeout=3600`. With the `sync` driver the work runs right after the page has loaded.
+- Keep the queue connection's `retry_after` above `background.timeout`. Otherwise the queue hands a long transfer out a second time and lists that attempt under failed jobs. The transfer itself goes on, and never runs twice.
+- A transfer without progress for two minutes says so and can be removed. After `background.timeout` it counts as failed, because its process was most likely stopped.
+- Users are told apart by your app's login. With only the dashboard password there is no login, so everyone shares the same transfers, query history and saved queries.
 - The files hold table data unencrypted, so a public disk is refused. With several servers, `storage.disk` must be one they share.
 
 ---
@@ -531,6 +559,7 @@ Read-only mode doesn't stop functions that act outside the transaction, such as 
 
 Values of the columns in `masked_columns` are replaced on the server, so they never reach the browser: not in the tables, row pages, search results, copied rows or exports. They can't be searched, sorted or filtered by value either. The edit form leaves them empty, and an empty field keeps the stored value.
 
+- **The activity page** shows a statement that names a masked column, and every `INSERT`, with `?` in place of its values.
 - **SQL dumps** hold `NULL` in their place, or `''` when the column is `NOT NULL`. Set `DBLENS_MASK_EXPORTS=false` for a backup you can fully restore.
 - **The SQL editor** masks by the column name in the result, so an alias still shows the value (`SELECT password AS p`). Where that matters, set `sql_editor.enabled` to `false`, or use a database user without access to the column.
 
@@ -540,39 +569,44 @@ Values of the columns in `masked_columns` are replaced on the server, so they ne
 
 All routes are mounted under `config('dblens.viewer.path')` (default `/dblens`) and are named under the `dblens.` prefix.
 
-| Method | URI | Name |
+| Method | URI | Name (after `dblens.`) |
 |---|---|---|
-| GET / POST | `/login` | `dblens.login` · `dblens.login.submit` |
-| POST | `/logout` | `dblens.logout` |
-| GET | `/` | `dblens.dashboard` |
-| GET | `/{conn}` | `dblens.database.show` |
-| GET | `/{conn}/search?q=…` | `dblens.search` |
-| GET | `/{conn}/sql` · POST `/{conn}/sql` | `dblens.sql.show` · `dblens.sql.run` |
-| POST | `/{conn}/sql/export` | `dblens.sql.export` |
-| GET | `/{conn}/migrations` · `/index-check` · `/compare?with=…` | `dblens.server.migrations/indexes/compare` |
-| GET / POST | `/{conn}/activity` · POST `/activity/{id}/stop` | `dblens.server.activity` · `dblens.server.stop` |
-| GET / POST | `/{conn}/changes` · POST `/changes/{id}/undo` | `dblens.changes.index` · `dblens.changes.undo` |
-| GET / POST | `/{conn}/transfers` · GET `/transfers/{id}/download` | `dblens.transfers.index/export` · `dblens.transfers.download` |
-| GET | `/{conn}/export` | `dblens.database.export` |
-| GET | `/{conn}/import` · POST `/{conn}/import` | `dblens.database.import.form` · `dblens.database.import` |
-| GET | `/{conn}/create-table` · POST | `dblens.table.create.form` · `dblens.table.create` |
-| GET | `/{conn}/t/{table}` | `dblens.table.browse` |
-| GET | `/{conn}/t/{table}/structure` | `dblens.table.structure` |
-| GET | `/{conn}/t/{table}/info` | `dblens.table.info` |
-| GET | `/{conn}/t/{table}/export?format=sql\|csv\|json` | `dblens.table.export` |
-| GET | `/{conn}/t/{table}/import` · POST `/.../import-csv` | `dblens.table.import.form` · `dblens.table.import.csv` |
-| POST/PUT/DELETE | `/{conn}/t/{table}/columns/{column?}` | `dblens.column.add/modify/rename/drop` |
-| POST/DELETE | `/{conn}/t/{table}/indexes/{index?}` | `dblens.index.add/drop` |
-| POST | `/{conn}/t/{table}/foreign-keys` | `dblens.fk.add` |
-| DELETE | `/{conn}/t/{table}/fk/{fk}` | `dblens.table.fk.drop` |
-| POST | `/{conn}/t/{table}/truncate` | `dblens.table.truncate` |
-| POST | `/{conn}/t/{table}/rename` | `dblens.table.rename` |
-| DELETE | `/{conn}/t/{table}` | `dblens.table.drop` |
-| GET | `/{conn}/t/{table}/r/{rowKey}` | `dblens.row.show` |
-| GET/PUT | `/{conn}/t/{table}/r/{rowKey}/edit` | `dblens.row.edit/update` |
-| DELETE | `/{conn}/t/{table}/r/{rowKey}` | `dblens.row.destroy` |
-| GET/POST | `/{conn}/t/{table}/create` | `dblens.row.create/store` |
-| POST | `/{conn}/t/{table}/bulk-delete` | `dblens.row.bulk-destroy` |
+| GET / POST | `/login` | `login` · `login.submit` |
+| POST | `/logout` | `logout` |
+| GET | `/` · `/about` | `dashboard` · `about` |
+| GET | `/{conn}` · `/{conn}/search?q=…` | `database.show` · `search` |
+| GET / POST | `/{conn}/sql` | `sql.show` · `sql.run` |
+| POST | `/{conn}/sql/export` | `sql.export` |
+| GET | `/{conn}/sql/schema` | `sql.schema` |
+| POST / DELETE | `/{conn}/sql/saved/{id?}` · DELETE `/{conn}/sql/history` | `sql.saved.store` · `sql.saved.destroy` · `sql.history.clear` |
+| GET | `/{conn}/migrations` · `/{conn}/index-check` · `/{conn}/compare?with=…` | `server.migrations` · `server.indexes` · `server.compare` |
+| GET / POST | `/{conn}/activity` · `/{conn}/activity/{id}/stop` | `server.activity` · `server.stop` |
+| GET / POST | `/{conn}/changes` · `/{conn}/changes/{id}/undo` | `changes.index` · `changes.undo` |
+| GET / POST | `/{conn}/transfers` | `transfers.index` · `transfers.export` |
+| GET / DELETE | `/{conn}/transfers/{id}/download` · `/{conn}/transfers/{id}` | `transfers.download` · `transfers.destroy` |
+| GET / POST | `/{conn}/export` · `/{conn}/export-custom` | `database.export` · `database.export.custom` |
+| GET / POST | `/{conn}/import` | `database.import.form` · `database.import` |
+| GET | `/{conn}/er` | `er.show` |
+| POST / DELETE | `/{conn}/er/views/{id?}` | `er.view.save` · `er.view.delete` |
+| GET / DELETE | `/{conn}/objects` · `/{conn}/objects/{kind}/{name}` | `objects.index` · `objects.destroy` |
+| GET / POST | `/{conn}/create-table` | `table.create.form` · `table.create` |
+| GET | `/{conn}/t/{table}` | `table.browse` |
+| GET | `/{conn}/t/{table}/structure` · `/tree` · `/info` | `table.structure` · `table.tree` · `table.info` |
+| GET | `/{conn}/t/{table}/export?format=sql\|csv\|json` | `table.export` |
+| GET / POST | `/{conn}/t/{table}/import` · `/import-csv` | `table.import.form` · `table.import.csv` |
+| POST / PUT / DELETE | `/{conn}/t/{table}/columns/{column?}` | `column.add` · `column.modify` · `column.drop` |
+| POST | `/{conn}/t/{table}/columns/{column}/rename` | `column.rename` |
+| POST / DELETE | `/{conn}/t/{table}/indexes/{index?}` | `index.add` · `index.drop` |
+| POST / DELETE | `/{conn}/t/{table}/foreign-keys` · `/fk/{fk}` | `fk.add` · `table.fk.drop` |
+| POST | `/{conn}/t/{table}/truncate` · `/delete-all` · `/rename` | `table.truncate` · `table.delete-all` · `table.rename` |
+| DELETE | `/{conn}/t/{table}` | `table.drop` |
+| GET / POST | `/{conn}/t/{table}/create` | `row.create` · `row.store` |
+| POST | `/{conn}/t/{table}/bulk-delete` · `/bulk-update` · `/generate` | `row.bulk-destroy` · `row.bulk-update` · `row.generate` |
+| PATCH | `/{conn}/t/{table}/cell` | `row.cell.update` |
+| GET | `/{conn}/t/{table}/fk-options` | `row.fk.options` |
+| GET / PUT / DELETE | `/{conn}/t/{table}/r/{rowKey}` | `row.show` · `row.update` · `row.destroy` |
+| GET | `/{conn}/t/{table}/r/{rowKey}/edit` · `/values` · `/snippet` | `row.edit` · `row.values` · `row.snippet` |
+| POST | `/{conn}/t/{table}/r/{rowKey}/duplicate` | `row.duplicate` |
 
 Row keys are URL-encoded JSON for composite primary keys (e.g. `{"a":1,"b":2}`) or a plain value for single-column PKs.
 
@@ -593,20 +627,25 @@ src/
 │   ├── MigrationReader.php         what the app's migrations build, read without a database
 │   ├── MigrationSandbox.php        the same, by running them on a temporary one
 │   ├── Transfers.php               background exports and imports
-│   ├── RowEditor.php               insert/update/delete + bulkDelete
+│   ├── PrivateStore.php            encrypted files for undo and queries
+│   ├── QueryLibrary.php            query history and saved queries
+│   ├── IndexAdvisor.php            duplicate and unused indexes
+│   ├── RowEditor.php               insert/update/delete, bulk actions, fake rows
 │   ├── TableEditor.php             column/index/FK/table mutations
 │   ├── Exporter.php                streamed SQL/CSV/JSON export
 │   └── Importer.php                SQL + CSV import (transactional)
-├── Support/Drivers/
-│   ├── DriverInterface.php
-│   ├── MySqlDriver.php
-│   ├── PgsqlDriver.php
-│   └── SqliteDriver.php
+├── Jobs/RunTransfer.php            one background export or import
+├── Support/
+│   ├── Access.php                  flags, settings and abilities of a connection
+│   ├── MaskedColumns.php           hides values by column name
+│   ├── Sql/ReadOnlyGuard.php       tells reads from writes
+│   ├── Schema/                     SchemaDiff, MigrationWriter, MySqlDdlReader
+│   ├── Recording/                  a connection without a server, for reading migrations
+│   └── Drivers/                    DriverInterface; MySql, Pgsql, Sqlite, SqlServer
 ├── Http/
-│   ├── Controllers/                Dashboard, Database, Table, Row, Schema, Sql, Export, Import
-│   └── Middleware/                 AuthorizeDbLens, DbLensThrottle
-└── Console/Commands/
-    └── DbLensInstallCommand.php
+│   ├── Controllers/
+│   └── Middleware/                 AuthorizeDbLens, DbLensThrottle, CheckOperation
+└── Console/Commands/               install, publish-config, activitylog-install, diff, make-*
 ```
 
 Driver implementations isolate vendor-specific SQL. Adding a new driver = implementing `DriverInterface`.

@@ -9,8 +9,11 @@ use MahmoudMhamed\DbLens\Services\ConnectionManager;
 use MahmoudMhamed\DbLens\Services\IndexAdvisor;
 use MahmoudMhamed\DbLens\Services\MigrationStatus;
 use MahmoudMhamed\DbLens\Services\SchemaInspector;
+use MahmoudMhamed\DbLens\Services\SchemaSnapshot;
 use MahmoudMhamed\DbLens\Services\ServerMonitor;
 use MahmoudMhamed\DbLens\Support\Access;
+use MahmoudMhamed\DbLens\Support\Schema\MigrationWriter;
+use MahmoudMhamed\DbLens\Support\Schema\SchemaDiff;
 
 /** Read-only reports about a connection, plus stopping a running query. */
 class ServerController extends Controller
@@ -25,6 +28,37 @@ class ServerController extends Controller
     public function indexes(string $connection, IndexAdvisor $advisor)
     {
         return $this->page($connection, 'dblens::server.indexes', ['report' => $advisor->report($connection)]);
+    }
+
+    /** What this connection needs to match another one, as a list and as a migration. */
+    public function compare(string $connection, Request $request, SchemaSnapshot $snapshot)
+    {
+        $this->cm->assertAllowed($connection);
+        $driver = $this->cm->driver($connection)->name();
+        $others = array_values(array_filter(
+            $this->cm->available(),
+            fn ($c) => $c !== $connection && Access::on($c)->allows('view') && $this->sameKind($driver, (string) config("database.connections.{$c}.driver"))
+        ));
+        $with = $request->query('with');
+        $data = ['others' => $others, 'with' => null, 'lines' => [], 'migration' => null, 'error' => null];
+
+        if (in_array($with, $others, true)) {
+            $data['with'] = $with;
+            try {
+                $diff = new SchemaDiff($snapshot->take($connection), $snapshot->take($with));
+                $data['lines'] = $diff->lines();
+                if (! $diff->isEmpty()) $data['migration'] = (new MigrationWriter($driver === 'mysql'))->forDiff($diff);
+            } catch (\Throwable $e) {
+                $data['error'] = $e->getMessage();
+            }
+        }
+
+        return $this->page($connection, 'dblens::server.compare', $data);
+    }
+
+    private function sameKind(string $driver, string $other): bool
+    {
+        return ($other === 'mariadb' ? 'mysql' : $other) === $driver;
     }
 
     public function activity(string $connection, Request $request, ServerMonitor $monitor)

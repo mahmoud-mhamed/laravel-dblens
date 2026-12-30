@@ -31,6 +31,7 @@
             ['🗺️', 'ER Diagram', 'Interactive schema map with FK arrows', route('dblens.er.show', ['connection' => $connection]),       'violet'],
             ['🧩', 'DB Objects',  'Views · procedures · triggers · events', route('dblens.objects.index', ['connection' => $connection]), 'emerald'],
             ['🧱', 'Migrations',  'What ran and what is pending',           route('dblens.server.migrations', ['connection' => $connection]), 'violet'],
+            ['⚖️', 'Compare', 'Differences with another connection', route('dblens.server.compare', ['connection' => $connection]), 'sky'],
             ['🩺', 'Index check', 'Duplicate, unused, missing primary keys', route('dblens.server.indexes', ['connection' => $connection]),   'emerald'],
             ['ℹ️',  'About',       'Package info, features, & version',     route('dblens.about'),                                        'slate'],
         ];

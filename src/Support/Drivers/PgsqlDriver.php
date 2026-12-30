@@ -128,7 +128,9 @@ class PgsqlDriver implements DriverInterface
     public function columns(string $table): array
     {
         $rows = $this->conn->select(
-            "SELECT column_name as name, udt_name || (CASE WHEN character_maximum_length IS NOT NULL THEN '('||character_maximum_length||')' ELSE '' END) as type,
+            "SELECT column_name as name, udt_name || (CASE WHEN character_maximum_length IS NOT NULL THEN '('||character_maximum_length||')'
+                                      WHEN udt_name = 'numeric' AND numeric_precision IS NOT NULL THEN '('||numeric_precision||','||numeric_scale||')'
+                                      ELSE '' END) as type,
                     is_nullable as nullable, column_default as \"default\",
                     NULL as key, NULL as extra,
                     col_description((table_schema||'.'||table_name)::regclass, ordinal_position) as comment

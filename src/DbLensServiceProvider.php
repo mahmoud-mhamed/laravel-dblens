@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensActivityLogInstallCommand;
+use MahmoudMhamed\DbLens\Console\Commands\DbLensDiffCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensInstallCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensMakeFactoryCommand;
 use MahmoudMhamed\DbLens\Console\Commands\DbLensMakeMigrationCommand;
@@ -84,6 +85,7 @@ class DbLensServiceProvider extends ServiceProvider
                 DbLensInstallCommand::class,
                 DbLensPublishConfigCommand::class,
                 DbLensMakeMigrationCommand::class,
+                DbLensDiffCommand::class,
                 DbLensMakeModelCommand::class,
                 DbLensMakeFactoryCommand::class,
                 DbLensMakeSeederCommand::class,

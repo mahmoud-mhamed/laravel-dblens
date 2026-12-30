@@ -63,6 +63,7 @@ Route::post('/{connection}/changes/{id}/undo', [ChangeController::class, 'undo']
 // Reports on the connection
 Route::get('/{connection}/migrations', [ServerController::class, 'migrations'])->name('server.migrations');
 Route::get('/{connection}/index-check', [ServerController::class, 'indexes'])->name('server.indexes');
+Route::get('/{connection}/compare', [ServerController::class, 'compare'])->name('server.compare');
 Route::get('/{connection}/activity', [ServerController::class, 'activity'])->name('server.activity')->middleware($can('sql'));
 Route::post('/{connection}/activity/{id}/stop', [ServerController::class, 'stop'])
     ->where('id', '[0-9]+')

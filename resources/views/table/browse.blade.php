@@ -139,6 +139,7 @@
 </script>
 <div x-data="dbLensBrowse({
         columns: {{ json_encode($columnNames) }},
+        offset: {{ $hasPk && ! $readOnly ? 2 : 1 }},
         storageKey: @js($storageKey),
         filters: {{ json_encode($cleanFilters) }},
         showFilters: {{ $hasFilters ? 'true' : 'false' }},
@@ -310,6 +311,7 @@
     @endphp
     <form method="POST" action="{{ route('dblens.row.bulk-destroy', ['connection' => $connection, 'table' => $table]) }}{{ $qs }}"
           x-data="{ selected: [] }" id="bulk-form"
+          @change="if ($event.target.name === 'keys[]') selected = [...document.querySelectorAll('input[name=\'keys[]\']:checked')].map(b => b.value)"
           class="flex-1 flex flex-col min-h-0"
           @submit.prevent="
               if ($el.dataset.confirmed === '1') { $el.submit(); return; }
@@ -339,7 +341,7 @@
         <input type="hidden" name="confirm" value="1">
 
         <div class="bg-white rounded shadow-sm border border-slate-200 flex-1 min-h-0 overflow-auto scroll-thin">
-            <table class="w-full text-sm">
+            <table class="w-full text-sm" id="dblens-table">
                 <thead class="bg-slate-50 text-slate-600 sticky top-0 z-10 shadow-sm">
                     <tr>
                         @if ($hasPk && ! $readOnly)
@@ -361,7 +363,7 @@
                                 $sortIcon = $isSorted ? (strtoupper($order_dir) === 'ASC' ? '▲' : '▼') : '⇅';
                                 $sortClass = $isSorted ? 'text-sky-600' : 'text-slate-300';
                             @endphp
-                            <th class="px-3 py-2 text-left mono whitespace-nowrap align-top" x-show="visible('{{ $c['name'] }}')">
+                            <th class="px-3 py-2 text-left mono whitespace-nowrap align-top">
                                 @if (in_array(strtolower($c['name']), $masked, true))
                                     <span title="Hidden column: can't be sorted, searched or filtered by value">{{ $c['name'] }}</span>
                                 @else
@@ -378,388 +380,7 @@
                         @endforeach
                     </tr>
                 </thead>
-                <tbody>
-                    @forelse ($rows as $row)
-                        @php
-                            $rk = $rowKey($row);
-                            $hasDeletedAtCol = array_key_exists('deleted_at', $row);
-                        @endphp
-                        <tr class="border-t"
-                            @if ($hasDeletedAtCol) x-data="{ deletedAt: @js($row['deleted_at']) }"
-                                @dblens-cell-saved="if ($event.detail.column === 'deleted_at') deletedAt = $event.detail.value"
-                                :class="deletedAt ? 'bg-red-50 text-red-700 hover:bg-red-100' : 'hover:bg-slate-50'"
-                                :title="deletedAt ? 'Soft-deleted at ' + deletedAt : ''"
-                            @else
-                                class="hover:bg-slate-50"
-                            @endif>
-                            @if ($hasPk && ! $readOnly)
-                                <td class="px-3 py-2">
-                                    @if ($rk)
-                                        <input type="checkbox" name="keys[]" value="{{ $rk }}" @change="selected = [...document.querySelectorAll('input[name=\'keys[]\']:checked')].map(b => b.value)">
-                                    @endif
-                                </td>
-                            @endif
-                            <td class="px-3 py-2 whitespace-nowrap text-xs relative"
-                                x-data="{
-                                    open: false, q: '', notNull: false,
-                                    pos: { top: 0, left: 0 },
-                                    match(col, val) { if (this.notNull && (val === null || val === '')) return false; if (this.q === '') return true; const s = this.q.toLowerCase(); return col.toLowerCase().includes(s) || String(val ?? '').toLowerCase().includes(s); },
-                                    toggle(ev) {
-                                        if (this.open) { this.open = false; return; }
-                                        const r = ev.currentTarget.getBoundingClientRect();
-                                        this.pos = { top: r.bottom + 6, left: r.left };
-                                        // Defer so the originating click finishes bubbling
-                                        // before the popover opens — otherwise its own
-                                        // @click.outside fires on the same event and closes it.
-                                        setTimeout(() => { this.open = true; }, 0);
-                                    },
-                                }">
-                                <button type="button" @click="toggle($event)"
-                                        class="text-slate-400 hover:text-sky-600" :class="open && 'text-sky-600'" title="Click to preview row">👁</button>
-                                <template x-if="open">
-                                <template x-teleport="body">
-                                <div x-cloak @click.outside="open = false" @keydown.escape.window="open = false"
-                                     :style="`top: ${pos.top}px; left: ${pos.left}px;`"
-                                     class="fixed z-[110] w-96 max-h-96 overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-2xl p-2 text-xs">
-                                    <div class="flex justify-between items-center pb-1 mb-1 border-b">
-                                        <span class="font-semibold text-slate-600">Row preview</span>
-                                        <button type="button" @click="open = false" class="text-slate-400 hover:text-slate-600">✕</button>
-                                    </div>
-                                    <div class="flex items-center gap-1 mb-1">
-                                        <input type="search" x-model="q" placeholder="Search column or value…"
-                                               class="flex-1 px-1.5 py-0.5 border border-slate-200 rounded text-xs mono focus:border-sky-400 focus:outline-none">
-                                        <label class="flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer select-none"
-                                               :class="notNull ? 'text-emerald-600 font-semibold' : ''">
-                                            <input type="checkbox" x-model="notNull" class="accent-emerald-600"> not null
-                                        </label>
-                                    </div>
-                                    <table class="w-full">
-                                        @foreach ($columns as $pc)
-                                            @php $pv = $row[$pc['name']] ?? null; @endphp
-                                            <tr class="align-top" x-show="match(@js($pc['name']), @js($pv))">
-                                                <td class="text-slate-500 pr-2 mono whitespace-nowrap">{{ $pc['name'] }}</td>
-                                                <td class="mono break-all">
-                                                    @if ($pv === null)
-                                                        <span class="text-slate-400 italic">NULL</span>
-                                                    @else
-                                                        {{ \Illuminate\Support\Str::limit((string) $pv, 300) }}
-                                                    @endif
-                                                </td>
-                                            </tr>
-                                        @endforeach
-                                    </table>
-                                </div>
-                                </template>
-                                </template>
-                                @if ($rk)
-                                    <a href="{{ route('dblens.row.show', ['connection' => $connection, 'table' => $table, 'rowKey' => $rk]) }}"
-                                       class="text-sky-600 hover:text-sky-800" title="Open row page">↗</a>
-                                    <button type="button" class="text-slate-500 hover:text-slate-700 ml-1" title="Copy row (JSON / INSERT)"
-                                            @click="window.dbLensCopyRow(@js(route('dblens.row.snippet', ['connection' => $connection, 'table' => $table, 'rowKey' => $rk])))">📋</button>
-                                    @unless ($readOnly)
-                                        <a href="{{ route('dblens.row.edit', ['connection' => $connection, 'table' => $table, 'rowKey' => $rk]) }}"
-                                           class="text-amber-600 hover:text-amber-800 ml-1" title="Edit row">✎</a>
-                                        <button type="button"
-                                                @click="window.dbLensDuplicateRow(@js(route('dblens.row.duplicate', ['connection' => $connection, 'table' => $table, 'rowKey' => $rk]) . $qs), @js($table))"
-                                                class="text-emerald-600 hover:text-emerald-800 ml-1" title="Duplicate row">⧉</button>
-                                        @php
-                                            $canSoftDelete = array_key_exists('deleted_at', $row) && $row['deleted_at'] === null;
-                                            $isSoftDeleted = array_key_exists('deleted_at', $row) && $row['deleted_at'] !== null;
-                                        @endphp
-                                        @if ($isSoftDeleted)
-                                            <button type="button"
-                                                    @click="window.dbLensRestoreRow(@js(route('dblens.row.cell.update', ['connection' => $connection, 'table' => $table])), @js($rk))"
-                                                    class="text-emerald-600 hover:text-emerald-800 ml-1" title="Restore row (clear deleted_at)">↩</button>
-                                        @endif
-                                        <button type="button"
-                                                @click="window.dbLensDeleteRow({
-                                                    url: @js(route('dblens.row.destroy', ['connection' => $connection, 'table' => $table, 'rowKey' => $rk]) . $qs),
-                                                    table: @js($table),
-                                                    softDeleteUrl: @js($canSoftDelete ? route('dblens.row.cell.update', ['connection' => $connection, 'table' => $table]) : null),
-                                                    softDeleteRowKey: @js($canSoftDelete ? $rk : null),
-                                                    choices: @js($fkRowChoices),
-                                                })"
-                                                class="text-red-600 hover:text-red-800 ml-1" title="Delete row">🗑</button>
-                                    @endunless
-                                @endif
-                            </td>
-                            @foreach ($columns as $c)
-                                @php
-                                    $val = $row[$c['name']] ?? null;
-                                    $isMasked = in_array(strtolower($c['name']), $masked, true);
-                                    $fk = $foreign_keys[$c['name']] ?? null;
-                                    $isPkCol = in_array($c['name'], $primary_key, true);
-                                    $type = strtolower($c['type']);
-                                    $editable = ! $readOnly && ! $isPkCol && $rk !== null;
-                                    $phpEnumCases = ($enum_casts ?? [])[$c['name']] ?? null;
-                                    $kind = 'text';
-                                    if ($fk) $kind = 'fk';
-                                    elseif ($phpEnumCases) $kind = 'php_enum';
-                                    elseif (preg_match('/^enum\((.*)\)$/i', $type)) $kind = 'enum';
-                                    elseif (preg_match('/tinyint\(1\)|^bool/i', $type)) $kind = 'bool';
-                                    elseif (preg_match('/^json/i', $type)) $kind = 'json';
-                                    elseif (preg_match('/text|json/i', $type)) $kind = 'textarea';
-                                    elseif (preg_match('/datetime|timestamp/i', $type)) $kind = 'datetime';
-                                    elseif (preg_match('/^date($|[^t])/i', $type)) $kind = 'date';
-                                    elseif (preg_match('/int|decimal|numeric|float|double/i', $type)) $kind = 'number';
-                                    $enumValues = [];
-                                    if ($kind === 'enum' && preg_match("/^enum\\((.*)\\)$/i", $type, $m)) {
-                                        foreach (explode(',', $m[1]) as $e) $enumValues[] = trim($e, " '\"");
-                                    }
-                                    // Upgrade text columns whose actual value is JSON to the JSON editor.
-                                    if (($kind === 'textarea' || $kind === 'text') && is_string($val) && $val !== '') {
-                                        $trim = ltrim($val);
-                                        if ($trim !== '' && ($trim[0] === '{' || $trim[0] === '[')) {
-                                            $decoded = json_decode($val, true);
-                                            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-                                                $kind = 'json';
-                                            }
-                                        }
-                                    }
-                                @endphp
-                                <td class="px-3 py-2 mono {{ $editable ? '' : 'truncate-cell' }}"
-                                    @if ($editable) x-data="{ primed: false }" :class="primed ? 'overflow-visible relative' : 'truncate-cell'" @endif
-                                    x-show="visible('{{ $c['name'] }}')">
-                                    @if ($editable)
-                                        <div x-show="!primed" @dblclick="primed = true" class="cursor-pointer hover:bg-amber-50 -mx-1 px-1 rounded" title="Double-click to edit">
-                                            @if ($val === null || $val === '')
-                                                <span class="text-slate-400 italic">NULL</span>
-                                            @elseif ($isMasked)
-                                                <span class="text-slate-400">••••••</span>
-                                            @elseif ($fk)
-                                                @php $fkRowKey = rawurlencode(json_encode([$fk['foreign_column'] => $val])); @endphp
-                                                <a href="{{ route('dblens.row.show', ['connection' => $connection, 'table' => $fk['foreign_table'], 'rowKey' => $fkRowKey]) }}"
-                                                   @click.stop class="text-violet-600 hover:underline"
-                                                   title="→ {{ $fk['foreign_table'] }}.{{ $fk['foreign_column'] }}">{{ \Illuminate\Support\Str::limit((string) $val, $truncate) }}</a>
-                                            @else
-                                                {{ \Illuminate\Support\Str::limit((string) $val, $truncate) }}
-                                            @endif
-                                        </div>
-                                        <template x-if="primed">
-                                        <div x-data="dbLensCell({
-                                                saveUrl: '{{ route('dblens.row.cell.update', ['connection' => $connection, 'table' => $table]) }}',
-                                                fkUrl: '{{ $fk ? route('dblens.row.fk.options', ['connection' => $connection, 'table' => $table]).'?column='.urlencode($c['name']) : '' }}',
-                                                rowKey: @js($rk),
-                                                column: @js($c['name']),
-                                                kind: @js($kind),
-                                                enumValues: @js($enumValues),
-                                                phpEnumCases: @js($phpEnumCases ?? []),
-                                                nullable: {{ $c['nullable'] ? 'true' : 'false' }},
-                                                isMasked: {{ $isMasked ? 'true' : 'false' }},
-                                                initial: @js($isMasked ? '' : $val)
-                                            })"
-                                            x-init="startEdit()">
-                                        <div x-show="!editing" @dblclick="startEdit()" class="cursor-pointer hover:bg-amber-50 -mx-1 px-1 rounded" title="Double-click to edit">
-                                            @if ($isMasked)
-                                                <span class="text-slate-400">••••••</span>
-                                            @else
-                                                <span x-show="original === null || original === ''" class="text-slate-400 italic">NULL</span>
-                                                @if ($fk)
-                                                    <a x-show="original !== null && original !== ''"
-                                                       :href="'{{ rtrim(route('dblens.table.browse', ['connection' => $connection, 'table' => $fk['foreign_table']]), '/') }}/r/' + encodeURIComponent(JSON.stringify({ {{ json_encode($fk['foreign_column']) }}: original }))"
-                                                       @click.stop class="text-violet-600 hover:underline"
-                                                       title="→ {{ $fk['foreign_table'] }}.{{ $fk['foreign_column'] }}"
-                                                       x-text="String(original ?? '').slice(0, {{ $truncate }})"></a>
-                                                @else
-                                                    <span x-show="original !== null && original !== ''" x-text="String(original ?? '').slice(0, {{ $truncate }})"></span>
-                                                @endif
-                                            @endif
-                                        </div>
-                                        <div x-show="editing" x-cloak class="flex items-center gap-1">
-                                            <template x-if="kind === 'fk'">
-                                                <div class="relative flex-1 min-w-[200px]" @click.outside="fkOpen = false">
-                                                    <input x-ref="input" type="text" x-model="fkSearch" :disabled="saving"
-                                                           @focus="fkOpen = true"
-                                                           @input.debounce.250ms="loadFkOptions(fkSearch)"
-                                                           @keydown.escape.stop="cancel()"
-                                                           @keydown.enter.prevent="save()"
-                                                           class="w-full px-2 py-0.5 border border-sky-400 rounded text-xs mono"
-                                                           placeholder="Search…">
-                                                    <div x-show="fkOpen" x-cloak
-                                                         class="absolute left-0 right-0 mt-1 bg-white border border-slate-200 rounded-lg shadow-xl z-30 max-h-64 overflow-y-auto scroll-thin">
-                                                        <template x-if="options === null">
-                                                            <div class="px-3 py-2 text-xs text-slate-400" x-text="loadingLabel"></div>
-                                                        </template>
-                                                        <template x-if="options !== null && options.length === 0">
-                                                            <div class="px-3 py-2 text-xs text-slate-400">No matches.</div>
-                                                        </template>
-                                                        @if ($c['nullable'])
-                                                            <div @click="value = ''; fkSearch = '— NULL —'; fkOpen = false"
-                                                                 class="px-3 py-1.5 text-xs italic text-slate-500 hover:bg-slate-50 cursor-pointer">— NULL —</div>
-                                                        @endif
-                                                        <template x-for="opt in (options || [])" :key="opt.value">
-                                                            <div @click="value = String(opt.value); fkSearch = opt.label; fkOpen = false"
-                                                                 :class="String(opt.value) === String(value) ? 'bg-sky-50 text-sky-700' : 'hover:bg-slate-50'"
-                                                                 class="px-3 py-1.5 text-xs mono cursor-pointer">
-                                                                <span x-text="opt.label"></span>
-                                                                <span x-show="String(opt.value) === String(value)" class="float-right text-sky-600">✓</span>
-                                                            </div>
-                                                        </template>
-                                                    </div>
-                                                </div>
-                                            </template>
-                                            <template x-if="kind === 'enum'">
-                                                <select x-ref="input" x-model="value" :disabled="saving" class="px-1 py-0.5 border border-sky-400 rounded text-xs mono">
-                                                    @if ($c['nullable']) <option value="">— NULL —</option> @endif
-                                                    <template x-for="ev in enumValues" :key="ev"><option :value="ev" x-text="ev"></option></template>
-                                                </select>
-                                            </template>
-                                            <template x-if="kind === 'php_enum'">
-                                                <select x-ref="input" x-model="value" :disabled="saving" class="px-1 py-0.5 border border-violet-400 rounded text-xs mono" title="PHP enum cast">
-                                                    @if ($c['nullable']) <option value="">— NULL —</option> @endif
-                                                    <template x-for="c in phpEnumCases" :key="c.value">
-                                                        <option :value="String(c.value)" x-text="c.label"></option>
-                                                    </template>
-                                                </select>
-                                            </template>
-                                            <template x-if="kind === 'bool'">
-                                                <select x-ref="input" x-model="value" :disabled="saving" class="px-1 py-0.5 border border-sky-400 rounded text-xs mono">
-                                                    @if ($c['nullable']) <option value="">— NULL —</option> @endif
-                                                    <option value="0">0</option>
-                                                    <option value="1">1</option>
-                                                </select>
-                                            </template>
-                                            <template x-if="kind === 'textarea'">
-                                                <textarea x-ref="input" x-model="value" :disabled="saving" rows="3"
-                                                          class="px-1 py-0.5 border border-sky-400 rounded text-xs mono w-full min-w-[200px]"
-                                                          @keydown.escape="cancel()" @keydown.enter.ctrl.prevent="save()"></textarea>
-                                            </template>
-                                            <template x-if="kind === 'json' && editing">
-                                                <template x-teleport="body">
-                                                    @php
-                                                        $rowPkVal = ! empty($primary_key) ? ($row[$primary_key[0]] ?? null) : null;
-                                                        $rowLabel = null;
-                                                        foreach (['name','title','label','code','slug','email','username'] as $cand) {
-                                                            if (array_key_exists($cand, $row) && $row[$cand] !== null && $row[$cand] !== '') {
-                                                                $rowLabel = (string) $row[$cand];
-                                                                break;
-                                                            }
-                                                        }
-                                                    @endphp
-                                                    <div class="fixed inset-0 z-[120] bg-black/40 flex items-center justify-center p-4"
-                                                         x-data="{ expanded: false }"
-                                                         @keydown.escape.window="cancel()"
-                                                         @click.self="cancel()">
-                                                        <div class="bg-white rounded-lg shadow-2xl flex flex-col transition-all"
-                                                             :class="expanded ? 'w-[98vw] h-[95vh] max-h-[95vh]' : 'w-[min(720px,95vw)] max-h-[90vh]'"
-                                                             x-data="dbLensJsonEditor()" x-init="init($refs.editor, () => value, v => value = v)">
-                                                            <div class="px-4 py-2 border-b flex items-center gap-2 text-xs flex-wrap">
-                                                                <span class="text-slate-700 font-semibold">{ } JSON editor</span>
-                                                                <span class="text-slate-400">·</span>
-                                                                <span class="mono text-slate-600">{{ $c['name'] }}</span>
-                                                                @if ($rowPkVal !== null)
-                                                                    <span class="mono text-[10px] px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded">#{{ $rowPkVal }}</span>
-                                                                @endif
-                                                                @if ($rowLabel !== null)
-                                                                    <span class="text-slate-500 truncate max-w-[280px]" title="{{ $rowLabel }}">{{ \Illuminate\Support\Str::limit($rowLabel, 60) }}</span>
-                                                                @endif
-                                                                <button type="button" @click="format()" :disabled="saving"
-                                                                        class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700 ml-2" title="Pretty-print">⇲ Format</button>
-                                                                <button type="button" @click="minify()" :disabled="saving"
-                                                                        class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700" title="Minify">⇱ Minify</button>
-                                                                <span class="ml-auto mono"
-                                                                      :class="valid ? 'text-emerald-600' : 'text-red-600'"
-                                                                      x-text="valid ? '✓ valid' : '✗ ' + error"></span>
-                                                                <button type="button" @click="expanded = !expanded"
-                                                                        class="px-2 py-1 bg-slate-100 hover:bg-slate-200 rounded text-slate-700"
-                                                                        :title="expanded ? 'Restore' : 'Maximize'"
-                                                                        x-text="expanded ? '🗗' : '⛶'"></button>
-                                                            </div>
-                                                            <textarea x-ref="editor" x-model="value" :disabled="saving"
-                                                                      @input="validate()"
-                                                                      spellcheck="false"
-                                                                      class="flex-1 min-h-[300px] px-3 py-2 text-xs mono w-full leading-relaxed focus:outline-none border-0 resize-none"
-                                                                      :class="valid ? '' : 'bg-red-50'"
-                                                                      @keydown.escape="cancel()"
-                                                                      @keydown.enter.ctrl.prevent="minify(); save()"
-                                                                      @keydown.tab.prevent="insertTab($event)"></textarea>
-                                                            <div class="px-4 py-2 border-t bg-slate-50 flex items-center justify-end gap-2">
-                                                                @if ($c['nullable'])
-                                                                    <button type="button" @click="value = ''; save()" :disabled="saving"
-                                                                            class="px-3 py-1.5 text-slate-500 hover:text-amber-600 text-sm" title="Set to NULL">∅ NULL</button>
-                                                                @endif
-                                                                <button type="button" @click="cancel()" :disabled="saving"
-                                                                        class="px-3 py-1.5 text-slate-600 hover:text-slate-800 text-sm">Cancel</button>
-                                                                <button type="button" @click="minify(); save()" :disabled="saving || !valid"
-                                                                        title="Ctrl+Enter · auto-minifies on save"
-                                                                        class="px-4 py-1.5 bg-sky-600 text-white rounded text-sm hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed">
-                                                                    Save
-                                                                </button>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </template>
-                                            </template>
-                                            <template x-if="kind === 'date'">
-                                                <input x-ref="input" type="date" x-model="value" :disabled="saving"
-                                                       class="px-1 py-0.5 border border-sky-400 rounded text-xs mono"
-                                                       @keydown.escape="cancel()" @keydown.enter.prevent="save()">
-                                            </template>
-                                            <template x-if="kind === 'datetime'">
-                                                <input x-ref="input" type="datetime-local" x-model="value" :disabled="saving"
-                                                       class="px-1 py-0.5 border border-sky-400 rounded text-xs mono"
-                                                       @keydown.escape="cancel()" @keydown.enter.prevent="save()">
-                                            </template>
-                                            <template x-if="kind === 'number'">
-                                                <input x-ref="input" type="number" step="any" x-model="value" :disabled="saving"
-                                                       class="px-1 py-0.5 border border-sky-400 rounded text-xs mono w-32"
-                                                       @keydown.escape="cancel()" @keydown.enter.prevent="save()">
-                                            </template>
-                                            <template x-if="kind === 'text'">
-                                                <input x-ref="input" type="text" x-model="value" :disabled="saving"
-                                                       class="px-1 py-0.5 border border-sky-400 rounded text-xs mono w-full min-w-[160px]"
-                                                       @keydown.escape="cancel()" @keydown.enter.prevent="save()">
-                                            </template>
-                                            <template x-if="kind !== 'json'">
-                                            <span class="contents">
-                                            @if ($c['nullable'])
-                                                <span class="relative" x-data="{ tip: false }">
-                                                    <button type="button" @click="value = ''; save()" :disabled="saving"
-                                                            @mouseenter="tip = true" @mouseleave="tip = false"
-                                                            class="px-1.5 text-slate-400 hover:text-amber-600" title="Set to NULL">∅</button>
-                                                    <span x-show="tip" x-cloak class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-0.5 bg-slate-800 text-white text-[10px] rounded whitespace-nowrap z-30">Set to NULL</span>
-                                                </span>
-                                            @endif
-                                            <span class="relative" x-data="{ tip: false }">
-                                                <button type="button" @click="save()" :disabled="saving"
-                                                        @mouseenter="tip = true" @mouseleave="tip = false"
-                                                        class="px-1.5 text-emerald-600 hover:text-emerald-800" title="Save (Enter)">✓</button>
-                                                <span x-show="tip" x-cloak class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-0.5 bg-emerald-700 text-white text-[10px] rounded whitespace-nowrap z-30">Save · Enter</span>
-                                            </span>
-                                            <span class="relative" x-data="{ tip: false }">
-                                                <button type="button" @click="cancel()" :disabled="saving"
-                                                        @mouseenter="tip = true" @mouseleave="tip = false"
-                                                        class="px-1.5 text-slate-400 hover:text-slate-600" title="Cancel (Esc)">✕</button>
-                                                <span x-show="tip" x-cloak class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-0.5 bg-slate-800 text-white text-[10px] rounded whitespace-nowrap z-30">Cancel · Esc</span>
-                                            </span>
-                                            <span x-show="error" x-text="error" class="text-xs text-red-600 ml-1"></span>
-                                            </span>
-                                            </template>
-                                        </div>
-                                        </div>
-                                        </template>
-                                    @else
-                                        @if ($val === null)
-                                            <span class="text-slate-400 italic">NULL</span>
-                                        @elseif ($isMasked)
-                                            <span class="text-slate-400">••••••</span>
-                                        @elseif ($fk && $val !== null)
-                                            @php $fkRowKey = rawurlencode(json_encode([$fk['foreign_column'] => $val])); @endphp
-                                            <a href="{{ route('dblens.row.show', ['connection' => $connection, 'table' => $fk['foreign_table'], 'rowKey' => $fkRowKey]) }}"
-                                               class="text-violet-600 hover:underline" title="→ {{ $fk['foreign_table'] }}.{{ $fk['foreign_column'] }}">
-                                                {{ \Illuminate\Support\Str::limit((string) $val, $truncate) }}
-                                            </a>
-                                        @else
-                                            {{ \Illuminate\Support\Str::limit((string) $val, $truncate) }}
-                                        @endif
-                                    @endif
-                                </td>
-                            @endforeach
-                        </tr>
-                    @empty
-                        <tr><td colspan="{{ count($columns) + ($hasPk && ! $readOnly ? 2 : 1) }}" class="px-3 py-6 text-center text-slate-400">No rows.</td></tr>
-                    @endforelse
-                </tbody>
+                @include('dblens::table.rows')
             </table>
         </div>
 
@@ -819,6 +440,9 @@
                 @endforeach
             </select>
         </form>
+        @if ($hasPk && ! $readOnly)
+            <span class="text-xs text-slate-400">Double-click a cell to edit it.</span>
+        @endif
         <div>{{ $paginator->withQueryString()->links('dblens::partials.pagination') }}</div>
     </div>
 
@@ -827,6 +451,8 @@
         <pre class="mt-2 p-3 bg-slate-50 border rounded overflow-x-auto mono">{{ $sql }}</pre>
     </details>
     </div> {{-- /x-show="ready" --}}
+
+    @include('dblens::table.cell-editor')
 </div>
 
 <script>
@@ -863,6 +489,10 @@ function dbLensBrowse(cfg) {
             // Mark ready so the table becomes visible after column visibility
             // has been applied — eliminates the flash of hidden columns.
             this.$nextTick(() => { this.ready = true; });
+            // One rule per hidden column, instead of a check in every cell.
+            const rules = document.head.appendChild(document.createElement('style'));
+            this.$watch('hiddenRules()', (css) => { rules.textContent = css; });
+            rules.textContent = this.hiddenRules();
             // Reset overlay when the browser restores the page from bfcache
             window.addEventListener('pageshow', () => { this.navigating = false; });
         },
@@ -877,6 +507,11 @@ function dbLensBrowse(cfg) {
             if (q === '') return true;
             // Always keep the first column for editing context.
             return col === this.columns[0] || col.toLowerCase().includes(q);
+        },
+        hiddenRules() {
+            return this.columns
+                .map((c, i) => this.visible(c) ? '' : `#dblens-table tr > :nth-child(${i + cfg.offset + 1}):not([colspan]){display:none}`)
+                .join('');
         },
         visibleCount() { return this.visibleCols.length; },
         filteredColumns() {
@@ -935,107 +570,10 @@ function dbLensBrowse(cfg) {
     }
 }
 
-function dbLensCell(opts) {
-    return {
-        editing: false,
-        saving: false,
-        error: '',
-        original: opts.initial,
-        value: opts.initial === null ? '' : String(opts.initial),
-        kind: opts.kind,
-        enumValues: opts.enumValues || [],
-        phpEnumCases: opts.phpEnumCases || [],
-        nullable: !!opts.nullable,
-        isMasked: !!opts.isMasked,
-        options: null,
-        loadingLabel: 'Loading…',
-        fkSearch: '',
-        fkOpen: false,
-        fkOpts: opts,
-        async startEdit() {
-            this.editing = true;
-            this.error = '';
-            this.value = this.original === null ? '' : String(this.original);
-            if (this.kind === 'fk') {
-                // Pre-fill search with the current value so the user sees it
-                this.fkSearch = this.value === '' ? '' : String(this.value);
-                this.fkOpen = true;
-                await this.loadFkOptions('');
-                // After options loaded, replace search with friendly label for current value
-                const match = (this.options || []).find(o => String(o.value) === String(this.value));
-                if (match) this.fkSearch = match.label;
-            }
-            this.$nextTick(() => this.$refs.input?.focus());
-        },
-        async loadFkOptions(q) {
-            if (this.kind !== 'fk') return;
-            this.options = null;
-            try {
-                const url = this.fkOpts.fkUrl + (this.fkOpts.fkUrl.includes('?') ? '&' : '?') + 'q=' + encodeURIComponent(q || '');
-                const r = await fetch(url, { credentials: 'same-origin' });
-                const data = await r.json();
-                this.options = data.options || [];
-            } catch (e) {
-                this.options = [];
-                this.error = 'Failed to load options.';
-            }
-        },
-        async save() {
-            if (this.saving) return;
-            // Masked columns (e.g. password): the editor starts empty and never
-            // exposes the stored hash. Bail on empty input instead of comparing
-            // to the (empty) original — otherwise the user could never save a
-            // new value, and accidentally hitting Enter would no-op.
-            if (this.isMasked) {
-                if (this.value === '') { this.editing = false; return; }
-            } else if (String(this.value) === String(this.original ?? '')) {
-                this.editing = false; return;
-            }
-            this.saving = true;
-            this.error = '';
-            try {
-                const payload = {
-                    row_key: opts.rowKey,
-                    column: opts.column,
-                    value: this.value === '' && this.nullable ? null : this.value,
-                };
-                const r = await fetch(opts.saveUrl, {
-                    method: 'PATCH',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Accept': 'application/json',
-                        'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '',
-                    },
-                    credentials: 'same-origin',
-                    body: JSON.stringify(payload),
-                });
-                const data = await r.json().catch(() => ({}));
-                if (!r.ok) throw new Error(data.message || ('HTTP ' + r.status));
-                this.original = payload.value;
-                this.editing = false;
-                // Let the row (or any ancestor) react to the change — e.g. to
-                // re-apply the soft-deleted styling when `deleted_at` flips.
-                this.$dispatch('dblens-cell-saved', { column: opts.column, value: payload.value });
-                // simple visual feedback
-                this.$el.classList.add('bg-emerald-50');
-                setTimeout(() => this.$el.classList.remove('bg-emerald-50'), 700);
-            } catch (e) {
-                this.error = e.message;
-            }
-            this.saving = false;
-        },
-        cancel() {
-            this.value = this.original === null ? '' : String(this.original);
-            this.editing = false;
-            this.error = '';
-        },
-    }
-}
-
 function dbLensJsonEditor() {
     return {
         valid: true,
-        error: '',
+        jsonError: '',
         _get: null,
         _set: null,
         init(textarea, getter, setter) {
@@ -1053,21 +591,21 @@ function dbLensJsonEditor() {
         },
         validate() {
             const v = (this._get?.() ?? '').trim();
-            if (v === '') { this.valid = true; this.error = ''; return; }
-            try { JSON.parse(v); this.valid = true; this.error = ''; }
-            catch (e) { this.valid = false; this.error = e.message.replace(/^JSON\.parse: /, ''); }
+            if (v === '') { this.valid = true; this.jsonError = ''; return; }
+            try { JSON.parse(v); this.valid = true; this.jsonError = ''; }
+            catch (e) { this.valid = false; this.jsonError = e.message.replace(/^JSON\.parse: /, ''); }
         },
         format() {
             try {
                 this._set(JSON.stringify(JSON.parse(this._get() ?? ''), null, 2));
                 this.validate();
-            } catch (e) { this.valid = false; this.error = e.message; }
+            } catch (e) { this.valid = false; this.jsonError = e.message; }
         },
         minify() {
             try {
                 this._set(JSON.stringify(JSON.parse(this._get() ?? '')));
                 this.validate();
-            } catch (e) { this.valid = false; this.error = e.message; }
+            } catch (e) { this.valid = false; this.jsonError = e.message; }
         },
         insertTab(e) {
             const t = e.target;

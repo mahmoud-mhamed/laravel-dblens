@@ -1,13 +1,13 @@
 @extends('dblens::layout')
 
 @section('content')
-@php $structure = fn ($table) => route('dblens.table.structure', ['connection' => $connection, 'table' => $table]); @endphp
+@php $structure = fn ($name) => route('dblens.table.structure', ['connection' => $connection, 'table' => $name]); @endphp
 <div class="space-y-4">
     <section class="bg-white rounded shadow-sm border border-slate-200">
         <h1 class="px-4 py-3 border-b font-semibold">Tables without a primary key <span class="text-xs text-slate-400 font-normal">{{ count($report['without_primary']) }}</span></h1>
         <div class="px-4 py-3 text-sm">
-            @forelse ($report['without_primary'] as $table)
-                <a href="{{ $structure($table) }}" class="inline-block mono text-sky-600 hover:underline mr-4">{{ $table }}</a>
+            @forelse ($report['without_primary'] as $name) {{-- Not $table: the layout takes that for the page's table. --}}
+                <a href="{{ $structure($name) }}" class="inline-block mono text-sky-600 hover:underline mr-4">{{ $name }}</a>
             @empty
                 <span class="text-slate-400">Every table has one.</span>
             @endforelse

@@ -52,7 +52,7 @@ it('finds duplicate indexes and tables without a primary key', function () {
     // A unique index is a rule, and a partial one is smaller on purpose: neither is a duplicate.
     expect(array_map(fn ($d) => "{$d['name']} < {$d['covered_by']}", $report['duplicates']))->toEqualCanonicalizing(['prefix_of_ab < ab', 'c_plain < c_unique']);
     expect($report['unused'])->toBeNull();
-    $this->get('/dblens/sqlite/index-check')->assertOk()->assertSee('prefix_of_ab')->assertSee('no index usage statistics');
+    $this->get('/dblens/sqlite/index-check')->assertOk()->assertSee('prefix_of_ab')->assertSee('no index usage statistics')->assertDontSee('Structure</a>', false);
 });
 
 it('explains what a database without a server cannot show', function () {

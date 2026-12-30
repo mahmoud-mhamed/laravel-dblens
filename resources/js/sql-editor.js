@@ -8,10 +8,23 @@ import { sql, MySQL, PostgreSQL, SQLite, MSSQL, StandardSQL } from '@codemirror/
 const dialects = { mysql: MySQL, pgsql: PostgreSQL, sqlite: SQLite, sqlsrv: MSSQL };
 const area = document.querySelector('textarea[data-sql-editor]');
 
+// The library completes columns after `table.` only. This adds the columns of
+// every table the query names, ahead of the keywords.
+const columnsOf = (schema) => (context) => {
+    const word = context.matchBefore(/[\w$]+/);
+    if (! word || context.state.sliceDoc(word.from - 1, word.from) === '.') return null;
+    const named = new Set(context.state.doc.toString().toLowerCase().match(/[\w$]+/g));
+    const options = Object.entries(schema)
+        .filter(([table]) => named.has(table.toLowerCase()))
+        .flatMap(([table, columns]) => columns.map((label) => ({ label, type: 'property', detail: table, boost: 50 })));
+
+    return options.length ? { from: word.from, options, validFor: /^[\w$]*$/ } : null;
+};
+
 if (area) {
     const dialect = dialects[area.dataset.sqlEditor] || StandardSQL;
     const language = new Compartment();
-    const support = (schema) => sql({ dialect, schema, upperCaseKeywords: true });
+    const support = (schema) => [sql({ dialect, schema, upperCaseKeywords: true }), dialect.language.data.of({ autocomplete: columnsOf(schema) })];
 
     const view = new EditorView({
         doc: area.value,

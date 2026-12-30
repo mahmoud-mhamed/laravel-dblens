@@ -285,6 +285,30 @@ class RowController extends Controller
             ->with('dblens.success', "Generated {$n} fake row(s).");
     }
 
+    /**
+     * A row's stored values for the browse page's editor and preview. They are
+     * strings, since JavaScript rounds large integers and decimals.
+     */
+    public function values(string $connection, string $table, string $rowKey, ConnectionManager $cm, SchemaInspector $schema, QueryRunner $runner)
+    {
+        $cm->assertAllowed($connection);
+        if (! $schema->tableExists($connection, $table)) return response()->json(['message' => 'Table not found.'], 404);
+        $pkValues = $this->decodeRowKey($rowKey, $schema->primaryKey($connection, $table));
+        $row = $pkValues === [] ? null : $runner->findRow($connection, $table, $pkValues);
+        if ($row === null) return response()->json(['message' => 'Row not found. It may have been deleted.'], 404);
+
+        $values = $binary = [];
+        foreach ($row as $column => $value) {
+            if (is_resource($value) || (is_string($value) && ! mb_check_encoding($value, 'UTF-8'))) {
+                $binary[] = $column;
+                $value = '(binary)';
+            }
+            $values[$column] = $value === null ? null : (is_bool($value) ? (string) (int) $value : (string) $value);
+        }
+
+        return response()->json(['values' => (object) $values, 'binary' => $binary]);
+    }
+
     /** Return a single row as a pretty JSON object and an INSERT statement (for copy-to-clipboard). */
     public function snippet(string $connection, string $table, string $rowKey, ConnectionManager $cm, SchemaInspector $schema)
     {

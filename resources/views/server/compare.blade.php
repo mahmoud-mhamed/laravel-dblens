@@ -35,10 +35,11 @@
             <h2 class="px-4 py-3 border-b font-semibold">{{ count($lines) }} difference(s)</h2>
             <table class="w-full text-sm">
                 <tbody>
-                    @foreach ($lines as [$kind, $table, $what])
+                    {{-- Not $table: the layout takes that for the page's table. --}}
+                    @foreach ($lines as [$kind, $changed, $what])
                         <tr class="border-t">
                             <td class="px-4 py-1.5 mono font-bold w-8 {{ $tones[$kind][1] }}" title="{{ $kind }}">{{ $tones[$kind][0] }}</td>
-                            <td class="px-2 py-1.5 mono whitespace-nowrap">{{ $table }}</td>
+                            <td class="px-2 py-1.5 mono whitespace-nowrap">{{ $changed }}</td>
                             <td class="px-4 py-1.5 mono text-xs">{{ $what }}</td>
                         </tr>
                     @endforeach

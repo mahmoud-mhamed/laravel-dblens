@@ -171,7 +171,8 @@ it('compares two connections from the page and the console', function () {
     Schema::connection('right')->create('secrets', fn ($t) => $t->id());
 
     $this->get('/dblens/right/compare')->assertOk()->assertSee('dblens:diff right');
-    $this->get('/dblens/right/compare?with=left')->assertOk()->assertSee('orders')->assertSee("Schema::create(&#039;orders&#039;", false)->assertSee('secrets');
+    $this->get('/dblens/right/compare?with=left')->assertOk()->assertSee('orders')->assertSee("Schema::create(&#039;orders&#039;", false)->assertSee('secrets')
+        ->assertDontSee('Structure</a>', false); // The page isn't about one table.
     config(['dblens.hidden_tables' => ['secrets']]);
     $this->get('/dblens/right/compare?with=left')->assertOk()->assertDontSee('secrets');
     config(['dblens.connections' => ['allowed' => ['right']]]);

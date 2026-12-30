@@ -134,6 +134,9 @@ Route::get('/{connection}/t/{table}/r/{rowKey}/edit', [RowController::class, 'ed
 Route::get('/{connection}/t/{table}/r/{rowKey}/snippet', [RowController::class, 'snippet'])
     ->where('rowKey', '[^/]+')
     ->name('row.snippet');
+Route::get('/{connection}/t/{table}/r/{rowKey}/values', [RowController::class, 'values'])
+    ->where('rowKey', '[^/]+')
+    ->name('row.values');
 Route::post('/{connection}/t/{table}/r/{rowKey}/duplicate', [RowController::class, 'duplicate'])
     ->where('rowKey', '[^/]+')
     ->name('row.duplicate')->middleware($can('edit'));

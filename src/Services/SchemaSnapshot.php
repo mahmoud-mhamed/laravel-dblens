@@ -48,6 +48,7 @@ class SchemaSnapshot
 
             $foreignKeys = [];
             foreach ($driver->foreignKeys($table) as $fk) {
+                if (! $includeHidden && $access->hides($fk['foreign_table'])) continue;
                 $fk['on_update'] = $this->rule($fk['on_update']);
                 $fk['on_delete'] = $this->rule($fk['on_delete']);
                 $key = "{$fk['column']}>{$fk['foreign_table']}.{$fk['foreign_column']}:{$fk['on_update']}:{$fk['on_delete']}";

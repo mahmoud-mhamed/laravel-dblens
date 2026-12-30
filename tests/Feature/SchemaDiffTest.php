@@ -193,8 +193,10 @@ it('compares two connections from the page and the console', function () {
     $this->get('/dblens/right/compare')->assertOk()->assertSee('dblens:diff right');
     $this->get('/dblens/right/compare?with=left')->assertOk()->assertSee('orders')->assertSee("Schema::create(&#039;orders&#039;", false)->assertSee('secrets')
         ->assertDontSee('Structure</a>', false); // The page isn't about one table.
+    Schema::connection('right')->create('notes', function ($t) { $t->id(); $t->foreignId('secret_id')->constrained('secrets'); });
     config(['dblens.hidden_tables' => ['secrets']]);
-    $this->get('/dblens/right/compare?with=left')->assertOk()->assertDontSee('secrets');
+    $this->get('/dblens/right/compare?with=left')->assertOk()->assertSee('notes')->assertDontSee('secrets');
+    $this->get('/dblens/left/compare?with=right')->assertOk()->assertSee('notes')->assertDontSee('&#039;secrets&#039;', false);
     config(['dblens.connections' => ['allowed' => ['right']]]);
     $this->get('/dblens/right/compare?with=left')->assertOk()->assertDontSee('orders');
     config(['dblens.connections' => []]);
